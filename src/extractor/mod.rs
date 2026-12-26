@@ -203,7 +203,7 @@ pub fn parse_rendered_manpage(
         .unwrap_or_default();
 
     let mut options: Vec<OptionSpec> = Vec::new();
-    let option_section_keys = [
+    let priority_keys = [
         "OPTIONS",
         "COMMAND OPTIONS",
         "GENERAL OPTIONS",
@@ -212,7 +212,23 @@ pub fn parse_rendered_manpage(
         "COMMANDS",
         "DESCRIPTION",
     ];
-    for key in option_section_keys {
+    for key in priority_keys {
+        if let Some(body) = sections.get(key) {
+            let parsed = parse_options_block(body, &synopsis_arity);
+            merge_options(&mut options, parsed);
+        }
+    }
+    // Also scan categorized option/flag sections (e.g. systemd's `FILTERING OPTIONS`,
+    // `OUTPUT OPTIONS`, `SOURCE OPTIONS`, or iptables' `TABLES`).
+    let mut extra_keys: Vec<&String> = sections
+        .keys()
+        .filter(|k| {
+            !priority_keys.contains(&k.as_str())
+                && (k.ends_with(" OPTIONS") || k.ends_with(" FLAGS") || *k == "TABLES")
+        })
+        .collect();
+    extra_keys.sort();
+    for key in extra_keys {
         if let Some(body) = sections.get(key) {
             let parsed = parse_options_block(body, &synopsis_arity);
             merge_options(&mut options, parsed);

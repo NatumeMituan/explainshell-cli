@@ -64,6 +64,12 @@ pub enum SourceProvenance {
         section: u8,
         os_label: String,
     },
+    RemoteMan {
+        os: String,
+        page: String,
+        section: u8,
+        url: String,
+    },
     Unmatched,
 }
 
@@ -97,6 +103,9 @@ impl SourceProvenance {
                 section,
                 ..
             } => format!("corpus: {pack} · {page}({section})"),
+            Self::RemoteMan {
+                os, page, section, ..
+            } => format!("remote man: {os} · {page}({section})"),
             Self::Unmatched => "unmatched".to_string(),
         }
     }
@@ -293,6 +302,16 @@ mod tests {
             }
             .display_badge(),
             "corpus: ubuntu-24.04 · systemctl(1)"
+        );
+        assert_eq!(
+            SourceProvenance::RemoteMan {
+                os: "ubuntu".into(),
+                page: "systemctl".into(),
+                section: 1,
+                url: "https://manpages.ubuntu.com/manpages.gz/noble/man1/systemctl.1.gz".into(),
+            }
+            .display_badge(),
+            "remote man: ubuntu · systemctl(1)"
         );
         assert_eq!(SourceProvenance::Unmatched.display_badge(), "unmatched");
     }

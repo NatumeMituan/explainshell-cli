@@ -427,6 +427,8 @@ fn colorize_badge(badge: &str, kind: SpanKind, use_color: bool) -> String {
         badge.red().to_string()
     } else if badge.starts_with("[corpus:") {
         badge.yellow().to_string()
+    } else if badge.starts_with("[remote man:") {
+        badge.cyan().to_string()
     } else if badge.starts_with("[local --help:") {
         badge.blue().to_string()
     } else {

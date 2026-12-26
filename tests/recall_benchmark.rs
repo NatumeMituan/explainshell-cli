@@ -5,6 +5,7 @@ use explainshell_cli::extractor::help::HelpFallbackPolicy;
 use explainshell_cli::matcher;
 use explainshell_cli::model::SourceProvenance;
 use explainshell_cli::parser;
+use explainshell_cli::remote::RemoteCache;
 use explainshell_cli::resolver::{ResolveContext, Resolver, SourceMode};
 use explainshell_cli::storage::corpus::{build_corpus_pack, CorpusManager};
 use explainshell_cli::storage::local_cache::LocalCache;
@@ -86,7 +87,11 @@ fn recall_benchmark_50_plus_commands() {
     )
     .unwrap();
 
-    let resolver = Resolver::new(cache, CorpusManager::new(corpora_dir));
+    let resolver = Resolver::new(
+        cache,
+        RemoteCache::new(tmp.path().join("remote")),
+        CorpusManager::new(corpora_dir),
+    );
     let ctx = ResolveContext {
         source_mode: SourceMode::Corpus,
         pinned_corpus: Some("ubuntu-24.04".to_string()),
@@ -94,6 +99,9 @@ fn recall_benchmark_50_plus_commands() {
         help_policy: HelpFallbackPolicy::Never,
         use_cache: false,
         os_label: "Ubuntu 24.04".to_string(),
+        target_os: None,
+        host_os: None,
+        offline: true,
     };
 
     let mut total_spans = 0usize;

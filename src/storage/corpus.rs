@@ -359,6 +359,115 @@ enum ExtractedItem {
     },
 }
 
+/// Writes already-extracted `ParsedDoc` records into a single-file, read-optimized
+/// SQLite corpus pack (used by `explainshell corpus fetch`).
+pub fn build_corpus_from_docs(
+    docs: Vec<ParsedDoc>,
+    pack_name: &str,
+    os_label: &str,
+    source_description: &str,
+    out_path: &Path,
+) -> Result<PackInfo> {
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_path = out_path.with_extension("db.tmp");
+    if tmp_path.exists() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    {
+        let mut conn = Connection::open(&tmp_path)
+            .with_context(|| format!("failed to create temp db {}", tmp_path.display()))?;
+        conn.execute_batch(
+            "CREATE TABLE metadata (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE manpages (
+                id          INTEGER PRIMARY KEY,
+                canonical   TEXT NOT NULL,
+                section     INTEGER NOT NULL,
+                summary     TEXT NOT NULL,
+                parsed_zstd BLOB NOT NULL,
+                UNIQUE(canonical, section)
+            );
+            CREATE TABLE mappings (
+                alias      TEXT NOT NULL,
+                section    INTEGER NOT NULL,
+                manpage_id INTEGER NOT NULL REFERENCES manpages(id) ON DELETE CASCADE,
+                priority   INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(alias, section, manpage_id)
+            );",
+        )?;
+
+        let tx = conn.transaction()?;
+        let mut page_count: u64 = 0;
+
+        {
+            let mut ins_page = tx.prepare(
+                "INSERT OR REPLACE INTO manpages (canonical, section, summary, parsed_zstd)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            let mut ins_map = tx.prepare(
+                "INSERT OR IGNORE INTO mappings (alias, section, manpage_id, priority)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+
+            for doc in docs {
+                let sec = doc.section.unwrap_or(1);
+                let canonical = doc.name.clone();
+                let summary = doc.summary.clone();
+                let aliases = doc.aliases.clone();
+                let json = serde_json::to_vec(&doc)?;
+                let parsed_zstd = zstd::encode_all(json.as_slice(), 3)?;
+                ins_page.execute(params![canonical, sec, summary, parsed_zstd])?;
+                let id = tx.last_insert_rowid();
+                ins_map.execute(params![canonical, sec, id, 100i64])?;
+                for alias in aliases {
+                    ins_map.execute(params![alias, sec, id, 50i64])?;
+                }
+                page_count += 1;
+            }
+        }
+
+        let built_at = now_rfc3339();
+        let meta_rows = [
+            ("schema_version", CORPUS_SCHEMA_VERSION.to_string()),
+            ("pack_name", pack_name.to_string()),
+            ("os_label", os_label.to_string()),
+            ("built_at", built_at),
+            ("extractor_version", EXTRACTOR_VERSION.to_string()),
+            ("page_count", page_count.to_string()),
+            ("source_description", source_description.to_string()),
+        ];
+        {
+            let mut ins_meta =
+                tx.prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES (?1, ?2)")?;
+            for (k, v) in meta_rows {
+                ins_meta.execute(params![k, v])?;
+            }
+        }
+        tx.commit()?;
+
+        conn.execute_batch(
+            "CREATE INDEX idx_mappings_lookup ON mappings(alias, section, priority DESC);
+             PRAGMA journal_mode = DELETE;
+             ANALYZE;
+             VACUUM;",
+        )?;
+    }
+
+    fs::rename(&tmp_path, out_path).with_context(|| {
+        format!(
+            "failed to move {} -> {}",
+            tmp_path.display(),
+            out_path.display()
+        )
+    })?;
+    read_pack_info(out_path)
+}
+
 /// Builds a single-file, read-optimized SQLite corpus pack from a manpages directory
 /// or `.tar` / `.tar.gz` / `.tar.xz` / `.tar.zst` archive.
 pub fn build_corpus_pack(

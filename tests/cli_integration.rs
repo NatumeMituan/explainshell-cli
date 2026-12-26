@@ -177,7 +177,7 @@ fn cache_write_and_clear_and_stdin_and_passthrough() {
         .args(["cache", "stats"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Entries:   1"));
+        .stdout(predicate::str::contains("1 entries"));
 
     // Passthrough `--` invocation
     cargo_bin_cmd!("explainshell")
@@ -206,7 +206,7 @@ fn cache_write_and_clear_and_stdin_and_passthrough() {
         .args(["cache", "clear"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Cleared 1"));
+        .stdout(predicate::str::contains("Cleared 1 local"));
 }
 
 #[test]
@@ -287,4 +287,161 @@ fn completions_generates_zsh_output() {
         .assert()
         .success()
         .stdout(predicate::str::contains("#compdef explainshell"));
+}
+
+#[test]
+fn offline_unmatched_command_emits_try_target_os_hint() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    let assert = cargo_bin_cmd!("explainshell")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "--offline",
+            "--help-fallback",
+            "never",
+            "--format",
+            "json",
+            "definitely_not_a_real_cmd_xyz --flag",
+        ])
+        .assert()
+        .success();
+
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let hints = json["hints"].as_array().unwrap();
+    assert!(
+        hints.iter().any(|h| h["code"] == "try_target_os"),
+        "expected try_target_os hint, got: {json}"
+    );
+}
+
+#[test]
+fn explicit_other_os_skips_local_and_uses_matching_corpus_pack() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    // Local MANPATH has minimal `sed` lacking `--in-place`.
+    let local_man = tmp.path().join("local_man").join("man1");
+    fs::create_dir_all(&local_man).unwrap();
+    fs::write(
+        local_man.join("sed.1"),
+        ".TH SED 1\n.SH NAME\nsed \\- local minimal sed\n.SH OPTIONS\n.TP\n\\fB\\-n\\fR\nsuppress\n",
+    )
+    .unwrap();
+
+    // Install an `ubuntu` corpus pack containing GNU `sed` with `--in-place`.
+    cargo_bin_cmd!("explainshell")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "corpus",
+            "build",
+            "tests/fixtures",
+            "--name",
+            "ubuntu",
+            "--os",
+            "Ubuntu 24.04",
+        ])
+        .assert()
+        .success();
+
+    // Pick an explicit target OS guaranteed to differ from host.
+    let other_os = if cfg!(target_os = "macos") {
+        "ubuntu"
+    } else {
+        "freebsd"
+    };
+
+    if other_os == "ubuntu" {
+        let out = cargo_bin_cmd!("explainshell")
+            .env("XDG_CONFIG_HOME", &cfg)
+            .env("XDG_CACHE_HOME", &cache)
+            .env("XDG_DATA_HOME", &data)
+            .env("MANPATH", tmp.path().join("local_man"))
+            .args([
+                "--os",
+                "ubuntu",
+                "--offline",
+                "--help-fallback",
+                "never",
+                "--format",
+                "json",
+                "sed --in-place 's/a/b/' f.txt",
+            ])
+            .assert()
+            .success();
+        let json: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+        let spans = json["spans"].as_array().unwrap();
+        assert!(spans
+            .iter()
+            .any(|s| { s["text"] == "--in-place" && s["source"]["kind"] == "corpus" }));
+    } else {
+        let out = cargo_bin_cmd!("explainshell")
+            .env("XDG_CONFIG_HOME", &cfg)
+            .env("XDG_CACHE_HOME", &cache)
+            .env("XDG_DATA_HOME", &data)
+            .env("MANPATH", tmp.path().join("local_man"))
+            .args([
+                "--os",
+                "freebsd",
+                "--offline",
+                "--help-fallback",
+                "never",
+                "--format",
+                "json",
+                "sed -n '1p' f.txt",
+            ])
+            .assert()
+            .success();
+        let json: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+        let hints = json["hints"].as_array().unwrap();
+        assert!(hints.iter().any(|h| h["code"] == "offline_mode"));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn explicit_host_os_matches_default_behavior() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    let default_out = cargo_bin_cmd!("explainshell")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "--offline",
+            "--help-fallback",
+            "never",
+            "--format",
+            "json",
+            "tar -xzf app.tgz -C /opt",
+        ])
+        .assert()
+        .success();
+
+    let explicit_out = cargo_bin_cmd!("explainshell")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "--os",
+            "macos",
+            "--offline",
+            "--help-fallback",
+            "never",
+            "--format",
+            "json",
+            "tar -xzf app.tgz -C /opt",
+        ])
+        .assert()
+        .success();
+
+    assert_eq!(
+        default_out.get_output().stdout,
+        explicit_out.get_output().stdout
+    );
 }

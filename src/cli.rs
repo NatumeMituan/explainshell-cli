@@ -37,6 +37,14 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub corpus: Option<String>,
 
+    /// Target OS manpage source (ubuntu, arch, freebsd, macos)
+    #[arg(long, global = true)]
+    pub os: Option<String>,
+
+    /// Disable all remote manpage fetches (use local docs, cache, and installed corpora only)
+    #[arg(long, global = true)]
+    pub offline: bool,
+
     /// Policy for safe --help subprocess probing when local manpage is missing
     #[arg(long, value_enum, global = true)]
     pub help_fallback: Option<HelpFallbackArg>,
@@ -148,6 +156,23 @@ pub enum Commands {
 
 #[derive(Debug, Subcommand)]
 pub enum CorpusAction {
+    /// Fetch manpages from an official upstream server and build a local SQLite pack
+    Fetch {
+        /// Target OS (ubuntu, arch, freebsd, macos)
+        os: String,
+        /// Fetch the full section index instead of the curated --core command set (ubuntu only)
+        #[arg(long)]
+        all: bool,
+        /// Comma-separated manpage sections to fetch (default: 1,8,6,5)
+        #[arg(long, default_value = "1,8,6,5")]
+        sections: String,
+        /// Corpus pack identifier (defaults to the OS id, e.g. ubuntu)
+        #[arg(long)]
+        name: Option<String>,
+        /// Output .db path (defaults to XDG data corpora dir/<name>.db)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Build a SQLite corpus pack from a directory of manpages or tarball
     Build {
         /// Directory tree or .tar/.tar.gz/.tar.xz/.tar.zst archive
@@ -202,6 +227,7 @@ pub struct AppConfig {
     pub help_fallback: Option<String>,
     pub default_format: Option<String>,
     pub os_label: Option<String>,
+    pub online_fallback: Option<bool>,
 }
 
 impl AppConfig {
@@ -243,6 +269,7 @@ impl AppConfig {
 pub struct AppPaths {
     pub config_file: PathBuf,
     pub cache_local_dir: PathBuf,
+    pub cache_remote_dir: PathBuf,
     pub corpora_dir: PathBuf,
 }
 
@@ -270,6 +297,7 @@ impl AppPaths {
         Self {
             config_file: config_dir.join("config.toml"),
             cache_local_dir: cache_dir.join("local"),
+            cache_remote_dir: cache_dir.join("remote"),
             corpora_dir: data_dir.join("corpora"),
         }
     }

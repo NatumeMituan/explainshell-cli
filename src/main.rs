@@ -9,6 +9,7 @@ use explainshell_cli::cli::{AppConfig, AppPaths, CacheAction, Cli, Commands, Cor
 use explainshell_cli::matcher;
 use explainshell_cli::model::Explanation;
 use explainshell_cli::parser;
+use explainshell_cli::remote::{fetch_corpus_pack, RemoteCache, TargetOs};
 use explainshell_cli::render::{detect_terminal_width, render, stdout_is_tty, RenderOptions};
 use explainshell_cli::resolver::{detect_os_label, ResolveContext, Resolver};
 use explainshell_cli::storage::corpus::{build_corpus_pack, CorpusManager};
@@ -29,6 +30,7 @@ fn run() -> Result<ExitCode> {
     let paths = AppPaths::discover();
     let config = AppConfig::load(&paths.config_file);
     let cache = LocalCache::new(paths.cache_local_dir.clone());
+    let remote_cache = RemoteCache::new(paths.cache_remote_dir.clone());
     let corpus = CorpusManager::new(paths.corpora_dir.clone());
 
     if let Some(cmd) = cli.command {
@@ -38,7 +40,7 @@ fn run() -> Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             }
             Commands::Cache { action } => {
-                handle_cache(action, &cache)?;
+                handle_cache(action, &cache, &remote_cache)?;
                 Ok(ExitCode::SUCCESS)
             }
             Commands::Completions { shell } => {
@@ -48,6 +50,18 @@ fn run() -> Result<ExitCode> {
             }
         };
     }
+
+    let target_os = match cli.os {
+        Some(ref raw) => Some(TargetOs::parse(raw).ok_or_else(|| {
+            anyhow!(
+                "unsupported OS '{raw}'. Supported values: {}",
+                TargetOs::all_names()
+            )
+        })?),
+        None => None,
+    };
+    let host_os = TargetOs::detect_host();
+    let offline = cli.offline || config.online_fallback == Some(false);
 
     let input = read_input_command(&cli.args)?;
     if input.trim().is_empty() {
@@ -73,9 +87,12 @@ fn run() -> Result<ExitCode> {
         help_policy: config.effective_help_policy(cli.help_fallback),
         use_cache: !cli.no_cache,
         os_label,
+        target_os,
+        host_os,
+        offline,
     };
 
-    let resolver = Resolver::new(cache, corpus);
+    let resolver = Resolver::new(cache, remote_cache, corpus);
     let (spans, hints) = matcher::match_input(&parsed, &input, &resolver, &ctx);
     let explanation = Explanation::new(input, spans, hints);
 
@@ -125,6 +142,45 @@ fn shell_quote_if_needed(arg: &str) -> String {
 
 fn handle_corpus(action: CorpusAction, corpus: &CorpusManager) -> Result<()> {
     match action {
+        CorpusAction::Fetch {
+            os,
+            all,
+            sections,
+            name,
+            out,
+        } => {
+            let target = TargetOs::parse(&os).ok_or_else(|| {
+                anyhow!(
+                    "unsupported OS '{os}'. Supported values: {}",
+                    TargetOs::all_names()
+                )
+            })?;
+            let parsed_sections: Vec<u8> = sections
+                .split(',')
+                .filter_map(|s| s.trim().parse::<u8>().ok())
+                .filter(|s| matches!(s, 1 | 5 | 6 | 7 | 8))
+                .collect();
+            if parsed_sections.is_empty() {
+                return Err(anyhow!(
+                    "no valid manpage sections in '{sections}' (use comma-separated digits from 1,5,6,7,8)"
+                ));
+            }
+            let pack_name = name.unwrap_or_else(|| target.id().to_string());
+            let dest = out.unwrap_or_else(|| corpus.pack_path(&pack_name));
+            let is_default_dest = dest == corpus.pack_path(&pack_name);
+            let info = fetch_corpus_pack(target, all, &parsed_sections, &pack_name, &dest)?;
+            if is_default_dest {
+                let _ = corpus.record_installed_file(&dest);
+            }
+            println!(
+                "Fetched corpus '{}' ({}) -> {} ({} pages, {} bytes)",
+                info.pack_name,
+                info.os_label,
+                info.path.display(),
+                info.page_count,
+                info.size_bytes
+            );
+        }
         CorpusAction::Build {
             input,
             name,
@@ -193,23 +249,25 @@ fn handle_corpus(action: CorpusAction, corpus: &CorpusManager) -> Result<()> {
     Ok(())
 }
 
-fn handle_cache(action: CacheAction, cache: &LocalCache) -> Result<()> {
+fn handle_cache(action: CacheAction, cache: &LocalCache, remote_cache: &RemoteCache) -> Result<()> {
     match action {
         CacheAction::Stats => {
             let stats = cache.stats()?;
+            let rstats = remote_cache.stats()?;
             println!(
-                "Cache dir: {}\nEntries:   {}\nSize:      {} bytes",
+                "Local cache:  {} ({} entries, {} bytes)\nRemote cache: {} ({} entries, {} bytes)",
                 cache.dir().display(),
                 stats.entry_count,
-                stats.total_bytes
+                stats.total_bytes,
+                remote_cache.dir().display(),
+                rstats.entry_count,
+                rstats.total_bytes
             );
         }
         CacheAction::Clear => {
-            let removed = cache.clear()?;
-            println!(
-                "Cleared {removed} cached entries from {}",
-                cache.dir().display()
-            );
+            let removed_local = cache.clear()?;
+            let removed_remote = remote_cache.clear()?;
+            println!("Cleared {removed_local} local and {removed_remote} remote cached entries");
         }
     }
     Ok(())

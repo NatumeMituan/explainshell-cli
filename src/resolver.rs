@@ -11,6 +11,7 @@ use crate::extractor::help::{
 use crate::extractor::{extract_manpage_file, read_manpage_source};
 use crate::model::{Hint, ParsedDoc, SourceProvenance};
 use crate::parser::{unquote_token, ParsedToken};
+use crate::remote::{fetch_manpage, RemoteCache, TargetOs};
 use crate::storage::corpus::CorpusManager;
 use crate::storage::local_cache::{file_fingerprint, LocalCache};
 
@@ -29,17 +30,36 @@ pub struct ResolveContext {
     pub help_policy: HelpFallbackPolicy,
     pub use_cache: bool,
     pub os_label: String,
+    pub target_os: Option<TargetOs>,
+    pub host_os: Option<TargetOs>,
+    pub offline: bool,
+}
+
+impl ResolveContext {
+    /// Returns true when the requested target OS matches the host OS (or no `--os` was passed).
+    pub fn target_matches_host(&self) -> bool {
+        self.target_os.is_none() || self.target_os == self.host_os
+    }
+
+    pub fn effective_os(&self) -> Option<TargetOs> {
+        self.target_os.or(self.host_os)
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct Resolver {
     cache: LocalCache,
+    remote_cache: RemoteCache,
     corpus: CorpusManager,
 }
 
 impl Resolver {
-    pub fn new(cache: LocalCache, corpus: CorpusManager) -> Self {
-        Self { cache, corpus }
+    pub fn new(cache: LocalCache, remote_cache: RemoteCache, corpus: CorpusManager) -> Self {
+        Self {
+            cache,
+            remote_cache,
+            corpus,
+        }
     }
 
     /// Resolves a command plus any following subcommand words (e.g. `git commit`, `docker compose up`).
@@ -81,9 +101,11 @@ impl Resolver {
         // Resolve base command.
         let base_doc = self.resolve_command(raw_cmd, &[], ctx);
         if let Some(ref parent) = base_doc {
-            // Only probe `--help` for nested subcommands when the parent explicitly lists the subcommand!
+            // Only probe `--help` for nested subcommands when the parent explicitly lists the subcommand
+            // and we are targeting the host OS!
             if !candidate_subs.is_empty()
                 && ctx.source_mode != SourceMode::Corpus
+                && ctx.target_matches_host()
                 && parent.find_subcommand(&candidate_subs[0]).is_some()
             {
                 let mut path = vec![base_cmd.to_string()];
@@ -119,13 +141,11 @@ impl Resolver {
             .collect::<Vec<_>>()
             .join("-");
 
-        // Check local manpage for hyphenated form (`git-commit(1)`).
-        if ctx.source_mode != SourceMode::Corpus {
+        // Check local manpage for hyphenated form (`git-commit(1)`) only when target matches host.
+        if ctx.source_mode != SourceMode::Corpus && ctx.target_matches_host() {
             if let Some(doc) = self.resolve_local_man(&hyphenated, subs, ctx) {
                 return Some(doc);
             }
-            // Also try safe `--help` if the parent already lists `subs[0]` (handled in caller),
-            // or if base command itself had no manpage.
             let _ = raw_cmd;
         }
 
@@ -136,10 +156,21 @@ impl Resolver {
             }
         }
 
+        // Check remote cache / upstream fetch for hyphenated form when targeting an OS.
+        if ctx.source_mode != SourceMode::Local {
+            if let Some(doc) = self.resolve_remote(&hyphenated, ctx) {
+                return Some(doc);
+            }
+        }
+
         None
     }
 
-    /// Resolves a single command name following DESIGN.md Section 7 cascade order.
+    /// Resolves a single command name following the OS-aware local-first cascade:
+    /// - When `--os` is omitted or matches the host OS:
+    ///   embedded builtins -> local cache/man -> local --help -> corpus -> remote cache/fetch for host OS.
+    /// - When `--os` differs from the host OS:
+    ///   corpus matching target OS -> remote cache/fetch for target OS -> embedded builtins fallback.
     pub fn resolve_command(
         &self,
         raw_cmd: &str,
@@ -147,19 +178,17 @@ impl Resolver {
         ctx: &ResolveContext,
     ) -> Option<ParsedDoc> {
         let base_cmd = raw_cmd.rsplit('/').next().unwrap_or(raw_cmd);
+        let use_local = ctx.source_mode != SourceMode::Corpus && ctx.target_matches_host();
 
         // 1. Embedded POSIX/Bash builtins (zero I/O)
-        if subcommands.is_empty() {
+        if subcommands.is_empty() && use_local {
             if let Some(doc) = builtins::lookup_builtin(base_cmd) {
-                // Only use builtin doc in `auto`/`local`, unless corpus doesn't have it.
-                if ctx.source_mode != SourceMode::Corpus {
-                    return Some(doc.clone());
-                }
+                return Some(doc.clone());
             }
         }
 
-        // 2–4. Local cache -> local man -> local --help
-        if ctx.source_mode != SourceMode::Corpus {
+        // 2–4. Local cache -> local man -> local --help (only when targeting host OS)
+        if use_local {
             if let Some(doc) = self.resolve_local_man(base_cmd, subcommands, ctx) {
                 return Some(doc);
             }
@@ -171,29 +200,59 @@ impl Resolver {
             }
         }
 
+        let query = if subcommands.is_empty() {
+            base_cmd.to_string()
+        } else {
+            std::iter::once(base_cmd)
+                .chain(subcommands.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join("-")
+        };
+
         // 5. Installed read-only SQLite corpus packs
         if ctx.source_mode != SourceMode::Local {
-            let query = if subcommands.is_empty() {
-                base_cmd.to_string()
-            } else {
-                std::iter::once(base_cmd)
-                    .chain(subcommands.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join("-")
-            };
             if let Some(doc) = self.resolve_corpus(&query, ctx) {
                 return Some(doc);
             }
         }
 
-        // In `--source corpus`, still allow shell builtins if corpus has no page.
-        if ctx.source_mode == SourceMode::Corpus && subcommands.is_empty() {
+        // 6. Remote JSON cache / on-demand upstream fetch for effective OS (target_os or host_os)
+        if ctx.source_mode != SourceMode::Local {
+            let allow_remote = if ctx.target_matches_host() {
+                ctx.source_mode == SourceMode::Auto
+            } else {
+                true
+            };
+            if allow_remote {
+                if let Some(doc) = self.resolve_remote(&query, ctx) {
+                    return Some(doc);
+                }
+            }
+        }
+
+        // Allow embedded shell builtins as a fallback when targeting another OS or `--source corpus`.
+        if subcommands.is_empty() {
             if let Some(doc) = builtins::lookup_builtin(base_cmd) {
                 return Some(doc.clone());
             }
         }
 
         None
+    }
+
+    fn resolve_remote(&self, query: &str, ctx: &ResolveContext) -> Option<ParsedDoc> {
+        let os = ctx.effective_os()?;
+        if ctx.use_cache {
+            if let Some(cached) = self.remote_cache.get(os, query) {
+                return Some(cached);
+            }
+        }
+        if ctx.offline {
+            return None;
+        }
+        let doc = fetch_manpage(os, query)?;
+        let _ = self.remote_cache.put(os, query, &doc);
+        Some(doc)
     }
 
     fn resolve_local_man(
@@ -275,6 +334,29 @@ impl Resolver {
         if let Some(ref pinned) = ctx.pinned_corpus {
             return vec![pinned.clone()];
         }
+        // When explicitly targeting a non-host OS, only consult corpus packs matching that OS.
+        if let Some(target) = ctx.target_os {
+            if !ctx.target_matches_host() {
+                let prefix = target.id();
+                let mut matched = Vec::new();
+                for name in &ctx.corpus_order {
+                    if name == prefix || name.starts_with(&format!("{prefix}-")) {
+                        matched.push(name.clone());
+                    }
+                }
+                if let Ok(installed) = self.corpus.list() {
+                    for p in installed {
+                        let matches_name =
+                            p.pack_name == prefix || p.pack_name.starts_with(&format!("{prefix}-"));
+                        let matches_label = p.os_label.to_ascii_lowercase().contains(prefix);
+                        if (matches_name || matches_label) && !matched.contains(&p.pack_name) {
+                            matched.push(p.pack_name);
+                        }
+                    }
+                }
+                return matched;
+            }
+        }
         let mut order = ctx.corpus_order.clone();
         if let Ok(installed) = self.corpus.list() {
             for p in installed {
@@ -332,19 +414,48 @@ impl Resolver {
         }
     }
 
-    pub fn maybe_add_missing_corpus_hint(&self, cmd_name: &str, hints: &mut Vec<Hint>) {
-        let has_packs = self.corpus.list().map(|p| !p.is_empty()).unwrap_or(false);
-        if !has_packs {
-            hints.push(Hint {
-                code: "missing_corpus".to_string(),
-                message: format!(
-                    "'{cmd_name}' was not found locally and no offline corpus pack is installed."
-                ),
-                suggested_command: Some(
-                    "explainshell corpus build <manpages-dir> --name ubuntu-24.04".to_string(),
-                ),
-            });
+    pub fn maybe_add_unmatched_command_hint(
+        &self,
+        cmd_name: &str,
+        original_input: &str,
+        ctx: &ResolveContext,
+        hints: &mut Vec<Hint>,
+    ) {
+        if let Some(target) = ctx.target_os {
+            if !ctx.target_matches_host() {
+                if ctx.offline {
+                    hints.push(Hint {
+                        code: "offline_mode".to_string(),
+                        message: format!(
+                            "'{cmd_name}' was not found in offline packs/cache for {} and --offline is set.",
+                            target.label()
+                        ),
+                        suggested_command: Some(format!(
+                            "explainshell --os {} \"{original_input}\"",
+                            target.id()
+                        )),
+                    });
+                }
+                return;
+            }
         }
+
+        let alt = ctx
+            .host_os
+            .map(TargetOs::default_alternative)
+            .unwrap_or(TargetOs::Ubuntu);
+        hints.push(Hint {
+            code: "try_target_os".to_string(),
+            message: format!(
+                "'{cmd_name}' was not found on {}. If this command is for another OS, specify --os ({}).",
+                ctx.os_label,
+                TargetOs::all_names()
+            ),
+            suggested_command: Some(format!(
+                "explainshell --os {} \"{original_input}\"",
+                alt.id()
+            )),
+        });
     }
 }
 
@@ -451,4 +562,35 @@ pub fn detect_os_label() -> String {
             }
         })
         .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_os_matching_host_behaves_identically_to_default() {
+        let base_default = ResolveContext {
+            source_mode: SourceMode::Auto,
+            pinned_corpus: None,
+            corpus_order: vec![],
+            help_policy: HelpFallbackPolicy::Never,
+            use_cache: false,
+            os_label: "macOS".into(),
+            target_os: None,
+            host_os: Some(TargetOs::Macos),
+            offline: true,
+        };
+        let mut explicit_same = base_default.clone();
+        explicit_same.target_os = Some(TargetOs::Macos);
+        let mut explicit_other = base_default.clone();
+        explicit_other.target_os = Some(TargetOs::Ubuntu);
+
+        assert!(base_default.target_matches_host());
+        assert!(explicit_same.target_matches_host());
+        assert!(!explicit_other.target_matches_host());
+        assert_eq!(base_default.effective_os(), Some(TargetOs::Macos));
+        assert_eq!(explicit_same.effective_os(), Some(TargetOs::Macos));
+        assert_eq!(explicit_other.effective_os(), Some(TargetOs::Ubuntu));
+    }
 }

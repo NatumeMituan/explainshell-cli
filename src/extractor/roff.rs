@@ -112,7 +112,7 @@ pub fn render_roff(source: &str) -> String {
                     paragraph_buf.push(format!("— {desc}"));
                     flush_para(&mut out, &mut paragraph_buf, 5);
                 }
-                "TP" | "TQ" => {
+                "TP" | "TQ" | "HP" => {
                     flush_para(
                         &mut out,
                         &mut paragraph_buf,
@@ -121,7 +121,7 @@ pub fn render_roff(source: &str) -> String {
                     expecting_tp_tag = true;
                     in_option_body = false;
                 }
-                "IP" | "HP" => {
+                "IP" => {
                     flush_para(
                         &mut out,
                         &mut paragraph_buf,
@@ -136,6 +136,9 @@ pub fn render_roff(source: &str) -> String {
                             out.push('\n');
                             in_option_body = true;
                         }
+                    } else if expecting_tp_tag {
+                        // help2man pattern: `.HP` followed by flag line, then bare `.IP` before body
+                        in_option_body = true;
                     }
                     expecting_tp_tag = false;
                 }
@@ -416,7 +419,7 @@ pub fn clean_escapes(input: &str) -> String {
                     i += 2;
                     continue;
                 }
-                '&' | '^' | '|' | '!' => {
+                '&' | '^' | '|' | '!' | '/' => {
                     i += 2;
                     continue;
                 }

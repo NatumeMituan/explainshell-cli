@@ -7,10 +7,12 @@ A fast, offline-first CLI counterpart to [explainshell.com](https://explainshell
 ## Highlights
 
 - **Local-first OS accuracy:** Uses embedded POSIX/Bash docs, your machine's `man` pages (`mandoc` + pure-Rust roff fallback), and hardened `--help` probing for modern subcommand CLIs (`docker compose up`, `git commit`, `cargo`, `kubectl`).
+- **Transparent cross-OS fetching (no heavy binary, no hosted packs):** If a command is missing locally, `explainshell` fetches your current OS's manpage on demand (and caches it offline). To query another OS—even when a local command exists—pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos`, or grab an offline SQLite pack with `explainshell corpus fetch ubuntu`.
 - **Explicit source provenance:** Every span clearly shows where its explanation came from:
   - `[local man: tar(1) · macOS]`
   - `[local --help: docker compose up]`
-  - `[corpus: ubuntu-24.04 · systemctl(1)]`
+  - `[remote man: ubuntu · systemctl(1)]`
+  - `[corpus: ubuntu · systemctl(1)]`
   - `[shell: &&]` / `[shell: grammar]` / `[shell builtin: set (posix)]`
   - `[unmatched]` (never silently dropped)
 - **Zero background daemons:** Local parse results live in flat JSON cache files (`$XDG_CACHE_HOME/explainshell-cli/local/`). Optional distro corpus packs are read-only SQLite `.db` files opened in-process only on fallback and closed immediately on exit.
@@ -70,21 +72,27 @@ explainshell -- grep -rn "TODO" src/
 # 3. Stdin
 echo "sed -i 's/foo/bar/g' file.txt" | explainshell -
 
-# Output formats & source overrides
+# Output formats & cross-OS overrides
 explainshell --format diagram --width 100 "tar -xzf app.tgz -C /opt"
 explainshell --format plain "ls -la | wc -l"
 explainshell --format json "git commit -am 'initial'"
-explainshell --corpus ubuntu-24.04 "sed --in-place 's/foo/bar/g' file.txt"
-explainshell --source local --help-fallback never "tar -xzf app.tgz"
+explainshell --os ubuntu "systemctl restart nginx && journalctl -u nginx -f"
+explainshell --os ubuntu "sed --in-place 's/foo/bar/g' file.txt"
+explainshell --os arch "iptables -t nat -A POSTROUTING -j MASQUERADE"
+explainshell --offline --source local --help-fallback never "tar -xzf app.tgz"
 ```
 
 ### Corpus Pack Management
 
 ```sh
+# Fetch an offline SQLite pack directly from official upstream mirrors (default: --core)
+explainshell corpus fetch ubuntu
+explainshell corpus fetch ubuntu --all --sections 1,8
+
 # Build a read-only SQLite corpus pack from a local manpage tree or tarball
 explainshell corpus build /usr/share/man --name ubuntu-24.04 --os "Ubuntu 24.04"
 
-# Install a prebuilt .db or .db.zst pack from a file or URL
+# Install an existing .db or .db.zst pack from a file or URL
 explainshell corpus install ubuntu-24.04 --from ./ubuntu-24.04.db.zst
 
 # Inspect or manage packs

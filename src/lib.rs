@@ -4,6 +4,7 @@ pub mod extractor;
 pub mod matcher;
 pub mod model;
 pub mod parser;
+pub mod remote;
 pub mod render;
 pub mod resolver;
 pub mod storage;

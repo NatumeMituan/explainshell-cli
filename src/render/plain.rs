@@ -53,6 +53,8 @@ pub fn render_plain(explanation: &Explanation, opts: RenderOptions) -> String {
                 badge.red().to_string()
             } else if badge.starts_with("[corpus:") {
                 badge.yellow().to_string()
+            } else if badge.starts_with("[remote man:") {
+                badge.cyan().to_string()
             } else {
                 badge.dimmed().to_string()
             }

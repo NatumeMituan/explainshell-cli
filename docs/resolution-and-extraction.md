@@ -6,26 +6,47 @@ This document covers the local-first documentation lookup cascade, embedded shel
 
 ---
 
-## 1. Local-First Resolution Cascade (`src/resolver.rs`)
+## 1. OS-Aware Resolution Cascade (`src/resolver.rs`)
 
-With `--source auto` (the default), every command resolves in a fixed order:
+Resolution depends on whether `--os` matches the host OS (omitting `--os` behaves identically to passing `--os <host_os>`):
 
+### Default or `--os <host_os>` (`target_matches_host() == true`)
 1. **Embedded shell grammar & builtins** (`data/shell_builtins.json`) — zero I/O.
 2. **Local JSON cache** (`$XDG_CACHE_HOME/explainshell-cli/local/<sha256>.json`) — validated against source file `(mtime_unix_ns, size_bytes)` and `EXTRACTOR_VERSION`.
 3. **Local `man` page** — searches `MANPATH` (plus `/opt/homebrew/share/man`, `/usr/local/share/man`, `/usr/share/man`) directly first to avoid spawning `man`, then falls back to `man -w <section> <name>`. Section priority is **`1, 8, 6, 5`** so user/admin commands always win over C library section `3` (e.g., `printf(1)` over `printf(3)`). Extracted docs are written through to the local JSON cache.
 4. **Local `--help` fallback** — runs only when no local `man` page matches and `--help-fallback` allows it (Section 4). Results are written through to the local JSON cache.
 5. **Installed SQLite corpus packs** (`$XDG_DATA_HOME/explainshell-cli/corpora/*.db`) — opened lazily read-only in `--corpus` or `config.toml` `corpus_order` priority, followed by any remaining installed packs.
-6. **Explicit `Unmatched`** — never silently dropped.
+6. **Remote JSON cache / upstream fetch for the host OS** — unless `--offline` (or `online_fallback = false`), fetches the host OS's own manpage from its official upstream server (e.g., healing minimal Docker/VM images without `man` pages) and caches the parsed JSON under `$XDG_CACHE_HOME/explainshell-cli/remote/<os>/`.
+7. **Explicit `Unmatched`** — never silently dropped; emits a `try_target_os` hint asking the user to specify `--os <ubuntu|arch|freebsd|macos>` if the command belongs to another OS.
+
+### Explicit Other OS (`--os <other_os>`)
+Skips local `man` and local `--help` completely so host docs never leak into cross-OS results:
+1. **Installed SQLite corpus packs matching `<other_os>`** (by `--corpus`, pack name prefix, or `os_label`).
+2. **Remote JSON cache for `<other_os>`** (`$XDG_CACHE_HOME/explainshell-cli/remote/<os>/`).
+3. **On-demand upstream fetch for `<other_os>`** (unless `--offline`).
+4. **Embedded shell builtins fallback** (for commands like `export` or `set`).
+5. **Explicit `Unmatched`** (with an `offline_mode` hint when `--offline` prevented fetching).
+
+### Upstream Manpage Sources (`src/remote.rs`)
+
+| `--os` value (aliases) | Upstream Endpoint | Format |
+|---|---|---|
+| `ubuntu` (`ubuntu-noble`, `ubuntu-24.04`, `debian`) | `https://manpages.ubuntu.com/manpages.gz/noble/man{sec}/{name}.{sec}.gz` | Raw gzipped roff (`.so` followed up to depth 2) |
+| `arch` (`archlinux`) | `https://man.archlinux.org/man/{name}.raw` (302 auto-section, fallback `{name}.{sec}.raw`) | Raw roff |
+| `freebsd` (`bsd`) | `https://man.freebsd.org/cgi/man.cgi?query={name}&sektion={sec}&format=ascii` | Pre-rendered ASCII |
+| `macos` (`mac`, `darwin`, `osx`) | `https://man.freebsd.org/cgi/man.cgi?query={name}&sektion={sec}&manpath=macOS+27.3.1&format=ascii` | Pre-rendered ASCII |
 
 Overrides:
-- `--source local`: stops after step 4 (never touches SQLite corpus packs).
-- `--source corpus`: skips steps 2–4 (jumps to corpus packs; still allows shell builtins if a corpus lacks the entry).
+- `--source local`: stops after step 4 (never touches SQLite corpus packs or remote servers).
+- `--source corpus`: skips local `man` and `--help` (uses corpus packs and, when targeting another OS, remote cache/fetch).
+- `--offline`: disables all HTTP requests.
 
 ### OS-Label Detection & Hints
 
 - **OS label:** Cached once per process—`macOS <major>` via `sw_vers -productVersion` on macOS, `PRETTY_NAME` from `/etc/os-release` on Linux. Overridable via `os_label` in `config.toml`.
-- **OS-mismatch hint (`code: "os_mismatch"`):** When a command resolves locally (e.g., BSD `sed(1)`) and one or more flags remain `Unmatched`, the resolver queries installed corpus packs for that command. If a corpus defines the flag (e.g., GNU `sed --in-place`), it emits a hint suggesting `explainshell --corpus <pack> "<original command>"` without mixing BSD and GNU options in the primary output.
-- **Missing-corpus hint (`code: "missing_corpus"`):** When a command is unmatched and no corpus pack is installed, emits a hint pointing to `explainshell corpus build`.
+- **OS-mismatch hint (`code: "os_mismatch"`):** When a command resolves locally (e.g., BSD `sed(1)`) and one or more flags remain `Unmatched`, the resolver checks installed corpus packs for that command. If a corpus defines the flag (e.g., GNU `sed --in-place`), it emits a hint suggesting `explainshell --corpus <pack> "<original command>"`.
+- **Target-OS hint (`code: "try_target_os"`):** When a command is unmatched on the host OS, suggests re-running with `--os <alt>` rather than silently guessing another distro.
+- **Offline hint (`code: "offline_mode"`):** When `--os <other_os> --offline` cannot find a command locally in cache or corpus packs.
 
 ---
 

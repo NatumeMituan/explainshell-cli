@@ -4,6 +4,7 @@ use explainshell_cli::extractor::help::HelpFallbackPolicy;
 use explainshell_cli::matcher;
 use explainshell_cli::model::Explanation;
 use explainshell_cli::parser;
+use explainshell_cli::remote::RemoteCache;
 use explainshell_cli::render::{render, ColorPolicy, OutputFormat, RenderOptions};
 use explainshell_cli::resolver::{ResolveContext, Resolver, SourceMode};
 use explainshell_cli::storage::corpus::{build_corpus_pack, CorpusManager};
@@ -12,6 +13,7 @@ use explainshell_cli::storage::local_cache::LocalCache;
 fn build_fixture_env() -> (tempfile::TempDir, Resolver, ResolveContext) {
     let tmp = tempfile::tempdir().unwrap();
     let cache = LocalCache::new(tmp.path().join("cache"));
+    let remote_cache = RemoteCache::new(tmp.path().join("remote"));
     let corpora_dir = tmp.path().join("corpora");
     let corpus = CorpusManager::new(corpora_dir.clone());
     let db_path = corpora_dir.join("ubuntu-24.04.db");
@@ -31,8 +33,11 @@ fn build_fixture_env() -> (tempfile::TempDir, Resolver, ResolveContext) {
         help_policy: HelpFallbackPolicy::Never,
         use_cache: false,
         os_label: "Ubuntu 24.04".to_string(),
+        target_os: None,
+        host_os: None,
+        offline: true,
     };
-    (tmp, Resolver::new(cache, corpus), ctx)
+    (tmp, Resolver::new(cache, remote_cache, corpus), ctx)
 }
 
 fn explain_with(

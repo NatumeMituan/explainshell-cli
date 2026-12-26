@@ -34,6 +34,7 @@ flowchart TD
     E --> H["Local Manpage Extractor (mandoc / roff)"]
     E --> I["Sandboxed --help Extractor"]
     E --> J["Read-Only SQLite Corpus Packs (XDG_DATA_HOME)"]
+    E --> R["Remote JSON Cache / Upstream Fetch"]
 
     H -->|"write-through"| G
     I -->|"write-through"| G
@@ -43,6 +44,7 @@ flowchart TD
     H --> K
     I --> K
     J --> K
+    R --> K
 
     K --> D
     D --> L["Explanation (spans, provenance, hints)"]
@@ -54,7 +56,7 @@ flowchart TD
 
 1. **Input & Parse:** The CLI accepts a quoted command string, `-- <cmd> <args...>`, or stdin (`-`). `brush-parser` tokenizes with exact byte spans and validates POSIX/Bash grammar; syntax errors exit with code `2` and a caret diagnostic.
 2. **Match & Unwrap:** The matcher walks segments left-to-right, unwraps compound commands (`sudo`, `env`, `timeout`, `xargs`, `find -exec`, `sh -c`), clusters short flags, pairs flag arguments via `group_id`, handles command quirks, and records explicit provenance on every span.
-3. **Resolve & Cache:** Each command resolves through a deterministic local-first cascade, writing extracted local `man` and `--help` records through to the flat JSON cache and opening SQLite corpus packs lazily read-only only when needed.
+3. **Resolve & Cache:** Each command resolves through a deterministic OS-aware cascade. When `--os` is omitted or matches the host OS, local `man` and `--help` run first (writing through to the flat JSON cache), then installed corpus packs, then on-demand remote fetch for the host OS (unless `--offline`). When `--os` targets a different OS, local docs are skipped and lookup runs strictly against that target OS's corpus packs and remote cache/upstream mirror.
 4. **Render:** `Explanation` is formatted by the diagram, plain, or versioned JSON renderer according to `--format`, TTY detection, and terminal width.
 
 ---
@@ -65,8 +67,7 @@ flowchart TD
 explainshell-cli/
 ├── .github/workflows/
 │   ├── ci.yml                  # Push/PR CI on ubuntu-latest (fmt, clippy, test)
-│   ├── ci-macos.yml            # On-demand & tag CI on macos-latest
-│   └── corpus-build.yml        # Builds ubuntu-24.04.db.zst + SHA256SUMS artifact
+│   └── ci-macos.yml            # On-demand & tag CI on macos-latest
 ├── Cargo.toml
 ├── DESIGN.md                   # This document (system overview & index)
 ├── docs/
@@ -83,7 +84,8 @@ explainshell-cli/
 │   ├── model.rs                # ByteSpan, SourceProvenance, ParsedDoc, Explanation
 │   ├── parser.rs               # brush-parser integration & segment grouping
 │   ├── builtins.rs             # Embedded shell grammar & builtin lookup
-│   ├── resolver.rs             # Local-first cascade & OS-mismatch/missing-corpus hints
+│   ├── resolver.rs             # OS-aware cascade & hints (os_mismatch, try_target_os, offline_mode)
+│   ├── remote.rs               # Upstream manpage fetchers (ubuntu/arch/freebsd/macos) & RemoteCache
 │   ├── extractor/
 │   │   ├── mod.rs              # Decompression, .so redirects, section/option parsing
 │   │   ├── mandoc.rs           # Primary manpage renderer via `mandoc`
@@ -150,6 +152,7 @@ All modules exchange serializable types from [`src/model.rs`](src/model.rs). Eve
 | `LocalMan { page, section, path, os_label }` | `[local man: tar(1) · macOS]` |
 | `LocalHelp { command_path, binary_path, os_label }` | `[local --help: docker compose up]` |
 | `Corpus { pack, page, section, os_label }` | `[corpus: ubuntu-24.04 · systemctl(1)]` |
+| `RemoteMan { os, page, section, url }` | `[remote man: ubuntu · systemctl(1)]` |
 | `Unmatched` | `[unmatched]` |
 
 ---
@@ -171,15 +174,18 @@ echo "systemctl restart nginx" | explainshell -   # Stdin
 | `--format` | `auto`, `diagram`, `plain`, `json` | `auto` | `auto` uses `diagram` on a TTY when width ≥ 50 and lines ≤ 3, else `plain`. |
 | `--color` | `auto`, `always`, `never` | `auto` | Respects `NO_COLOR` in `auto` mode. |
 | `--width` | `<N>` | TTY width (fallback `100`) | Overrides target column width. |
-| `--source` | `auto`, `local`, `corpus` | `auto` | Restricts lookup to local docs or corpus packs. |
+| `--source` | `auto`, `local`, `corpus` | `auto` | Restricts lookup to local docs or corpus/remote packs. |
 | `--corpus` | `<pack-name>` | configured order | Pins a specific installed corpus pack. |
+| `--os` | `ubuntu`, `arch`, `freebsd`, `macos` | host OS | Targets a specific OS source; aliases like `ubuntu-24.04`/`darwin` are accepted. Matching the host OS behaves identically to omitting `--os`. |
+| `--offline` | flag | off | Disables all remote manpage fetches (uses local docs, caches, and installed corpora only). |
 | `--help-fallback` | `auto`, `always`, `never` | `auto` | Controls sandboxed `--help` probing. |
 | `--full` | flag | off | Expands full option descriptions in `diagram` and `json`. |
-| `--no-cache` | flag | off | Bypasses reading from the local JSON cache. |
-| `corpus build` | `<input> --name <pack> [--os <label>] [--out <file>] [--use-mandoc]` | — | Builds a single-file SQLite corpus pack from a directory or tarball. |
+| `--no-cache` | flag | off | Bypasses reading from local and remote JSON caches. |
+| `corpus fetch` | `<os> [--all] [--sections 1,8,6,5] [--name <pack>] [--out <file>]` | — | Fetches manpages from an official upstream mirror into a local SQLite pack (default `--core` preset; `--all` supported for `ubuntu`). |
+| `corpus build` | `<input> --name <pack> [--os <label>] [--out <file>] [--use-mandoc]` | — | Builds a single-file SQLite corpus pack from a local directory or tarball. |
 | `corpus install` | `<pack> --from <url-or-file>` | — | Installs a `.db` or `.db.zst` pack (verifying local `.sha256` sidecars). |
 | `corpus list` / `info` / `remove` | `[<pack>]` | — | Inspects or removes installed packs. |
-| `cache stats` / `clear` | — | — | Reports size/count or clears the local JSON cache. |
+| `cache stats` / `clear` | — | — | Reports size/count or clears local and remote JSON caches. |
 | `completions` | `bash` \| `zsh` \| `fish` | — | Emits shell completion scripts. |
 
 ### Example Output
@@ -211,20 +217,19 @@ More output examples (cross-OS corpus fallback, complex wrapper unwrapping, `pla
 
 ## 7. Testing, Benchmarks & CI
 
-- **40 automated tests (`cargo test`):** 26 unit tests across every module, 8 `insta` snapshots (widths `80`/`100`/`120`, wide CJK, footnote fallback, `git commit`, JSON), 5 end-to-end CLI integration tests using isolated temp XDG directories, and 1 recall benchmark.
+- **48 automated tests (`cargo test`):** 31 unit tests across every module, 8 `insta` snapshots (widths `80`/`100`/`120`, wide CJK, footnote fallback, `git commit`, JSON), 8 end-to-end CLI integration tests using isolated temp XDG directories (including `--os` host/other behavior and `--offline` hints), and 1 recall benchmark.
 - **Recall benchmark (`tests/recall_benchmark.rs`):** Evaluates 55 real-world commands (pipelines, redirections, wrappers, builtins, `find -exec`, `sh -c`, `tar`, `sed`, `grep`, `git`, `systemctl`, `journalctl`) with **99.6% matched spans (`279/280`) in ~42 ms**.
 - **CI workflows** (all using Node 24-native actions `@v6`):
   - `.github/workflows/ci.yml` — fast `ubuntu-latest` check on every `push` (`main`) and `pull_request` (`fmt --check`, `clippy -D warnings`, `test`; ~26–28 s cached).
   - `.github/workflows/ci-macos.yml` — `macos-latest` check triggered on `workflow_dispatch` and `v*` tags so everyday pushes never queue on macOS runners.
-  - `.github/workflows/corpus-build.yml` — `workflow_dispatch` builder producing `ubuntu-24.04.db.zst` + `SHA256SUMS`.
 
 ---
 
 ## 8. Known Limitations & Future Work
 
 ### Known Limitations
-- `corpus install <pack> --from <url-or-file>` requires an explicit `--from` path or URL until prebuilt distro packs are published to GitHub Releases.
-- Automatic `.sha256` verification runs for local `--from` files; remote HTTP(S) installs do not yet auto-fetch a companion `SHA256SUMS` file.
+- `corpus fetch --all` currently supports `ubuntu` only (via its official gzipped directory index); `arch`, `freebsd`, and `macos` use the curated `--core` preset or local `corpus build <dir>`.
+- `corpus install <pack> --from <url-or-file>` requires an explicit `--from` path or URL; automatic `.sha256` verification runs for local files only.
 - `--full` expands option descriptions in `diagram` and `json`, while `plain` renders single-line summaries.
 - Command and process substitutions (`$(...)`, `` `...` ``, `<(...)`, `>(...)`) emit a single `SpanKind::Substitution` summary span rather than recursively breaking out the inner command's individual flags.
 

@@ -11,7 +11,8 @@
 | Store | Backing Format | Rationale |
 |---|---|---|
 | **Local parse cache** (~50–300 commands) | Flat JSON files | Zero lock contention, human-inspectable, trivial to invalidate by `(mtime, size)` and clear. |
-| **Fallback corpus packs** (10,000–30,000+ pages) | Read-only SQLite `.db` | Single file (no inode bloat), `O(log N)` indexed many-to-one alias/section lookups without loading an index into RAM, standard `sqlite3` inspectability. |
+| **Remote single-page cache** (on-demand fetches) | Flat JSON files (`remote/<os>/<name>.json`) | Persists on-demand upstream fetches so repeat cross-OS lookups are `<5 ms` and work offline. |
+| **Offline corpus packs** (100–30,000+ pages) | Read-only SQLite `.db` | Single file (no inode bloat), `O(log N)` indexed many-to-one alias/section lookups without loading an index into RAM, standard `sqlite3` inspectability. |
 
 ---
 
@@ -20,17 +21,21 @@
 `AppPaths::discover()` honors `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_DATA_HOME` explicitly on all platforms (including macOS), falling back to platform defaults via `directories::ProjectDirs`:
 
 ```text
-$XDG_CONFIG_HOME/explainshell-cli/config.toml         # Optional configuration
-$XDG_CACHE_HOME/explainshell-cli/local/<sha256>.json  # Flat JSON local cache
-$XDG_DATA_HOME/explainshell-cli/corpora/<pack>.db     # Read-only SQLite corpus packs
-$XDG_DATA_HOME/explainshell-cli/corpora/manifest.json # Installed pack metadata
+$XDG_CONFIG_HOME/explainshell-cli/config.toml            # Optional configuration
+$XDG_CACHE_HOME/explainshell-cli/local/<sha256>.json     # Flat JSON local cache
+$XDG_CACHE_HOME/explainshell-cli/remote/<os>/<name>.json # Cached upstream fetches
+$XDG_DATA_HOME/explainshell-cli/corpora/<pack>.db        # Read-only SQLite corpus packs
+$XDG_DATA_HOME/explainshell-cli/corpora/manifest.json    # Installed pack metadata
 ```
 
 Example `config.toml`:
 
 ```toml
 # Priority order for corpus fallback packs when --corpus is not specified
-corpus_order = ["ubuntu-24.04"]
+corpus_order = ["ubuntu"]
+
+# Allow on-demand remote manpage fetches (override per call with --offline)
+online_fallback = true
 
 # auto | always | never
 help_fallback = "auto"
@@ -96,6 +101,7 @@ CREATE INDEX idx_mappings_lookup ON mappings(alias, section, priority DESC);
 - Extracts pages in parallel with `rayon` (pure-Rust `roff` by default; pass `--use-mandoc` to invoke `mandoc`).
 - Writes into `<out>.db.tmp` inside a single SQLite transaction, resolves `.so` redirect entries into `mappings` (priority `80`), records `NAME` aliases (priority `50`), creates `idx_mappings_lookup`, runs `PRAGMA journal_mode = DELETE; ANALYZE; VACUUM;` so no `-wal`/`-shm` sidecars exist, and atomically renames into place.
 
-### Install & CI Pack Builder
-- `explainshell corpus install <pack> --from <url-or-file>` reads a `.db` or `.db.zst` pack from disk or HTTP(S) (`ureq`), verifies companion `<file>.sha256` checksums on local files, decompresses zstd if needed, validates SQLite schema in `<pack>.db.tmp`, atomically activates `<pack>.db`, and updates `manifest.json`.
-- `.github/workflows/corpus-build.yml` (`workflow_dispatch` on `ubuntu-24.04`) installs standard Ubuntu manpage packages, runs `explainshell corpus build /usr/share/man`, compresses with `zstd -19`, writes `SHA256SUMS`, and uploads both as a workflow artifact.
+### User-Side Fetch & Install
+- **`explainshell corpus fetch <os>`:** Downloads manpages directly from official upstream servers (bounded `rayon` pool: 6 threads for `--core`, 8 threads for `--all`) and compiles them into a local single-file SQLite `.db` pack via `build_corpus_from_docs`. By default it fetches the curated `--core` preset (~150 common Linux/GNU/DevOps commands); `--all` scrapes the full section index for `ubuntu`.
+- **`explainshell corpus install <pack> --from <url-or-file>`:** Installs an existing `.db` or `.db.zst` pack from disk or HTTP(S) (`ureq`), verifies companion `<file>.sha256` checksums on local files, validates the SQLite schema in `<pack>.db.tmp`, atomically activates `<pack>.db`, and updates `manifest.json`.
+- No prebuilt packs are hosted in GitHub Releases—all corpus fetching and building stays entirely on the user side.

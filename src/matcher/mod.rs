@@ -285,7 +285,7 @@ fn match_simple_command(
     });
 
     if doc_opt.is_none() {
-        resolver.maybe_add_missing_corpus_hint(base_name, hints);
+        resolver.maybe_add_unmatched_command_hint(base_name, full_input, ctx, hints);
     }
 
     // 4. Match remaining arguments (handling wrappers, quirks, clustering, `--`, positionals).
@@ -905,6 +905,7 @@ mod tests {
     use super::*;
     use crate::extractor::help::HelpFallbackPolicy;
     use crate::parser::parse_command_line;
+    use crate::remote::RemoteCache;
     use crate::resolver::SourceMode;
     use crate::storage::corpus::CorpusManager;
     use crate::storage::local_cache::LocalCache;
@@ -914,6 +915,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let resolver = Resolver::new(
             LocalCache::new(tmp.path().join("cache")),
+            RemoteCache::new(tmp.path().join("remote")),
             CorpusManager::new(tmp.path().join("corpora")),
         );
         let ctx = ResolveContext {
@@ -923,6 +925,9 @@ mod tests {
             help_policy: HelpFallbackPolicy::Never,
             use_cache: false,
             os_label: "TestOS".to_string(),
+            target_os: None,
+            host_os: None,
+            offline: true,
         };
 
         let input = "echo $(date -u)";
