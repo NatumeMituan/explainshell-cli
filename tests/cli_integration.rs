@@ -25,7 +25,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
     let (cfg, cache, data) = setup_xdg(tmp.path());
 
     // 1. Build a fixture corpus pack into isolated XDG_DATA_HOME.
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -43,7 +43,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
         .stdout(predicate::str::contains("Built corpus 'ubuntu-24.04'"));
 
     // 2. List & info
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -52,7 +52,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
         .success()
         .stdout(predicate::str::contains("ubuntu-24.04"));
 
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -63,7 +63,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
         .stdout(predicate::str::contains("Ubuntu 24.04"));
 
     // 3. Fallback to corpus for systemctl (missing locally on macOS; forced via --source corpus for Linux CI).
-    let assert = cargo_bin_cmd!("explainshell")
+    let assert = cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -101,7 +101,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
     )
     .unwrap();
 
-    let mismatch = cargo_bin_cmd!("explainshell")
+    let mismatch = cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -120,12 +120,16 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
     let hints = mm_json["hints"].as_array().unwrap();
     assert!(
         hints.iter().any(|h| h["code"] == "os_mismatch"
-            && h["message"].as_str().unwrap_or("").contains("ubuntu-24.04")),
+            && h["message"].as_str().unwrap_or("").contains("ubuntu-24.04")
+            && h["suggested_command"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("explain --corpus ubuntu-24.04")),
         "expected os_mismatch hint, got: {mm_json}"
     );
 
     // 5. Remove pack
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -133,7 +137,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
         .assert()
         .success();
 
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -156,7 +160,7 @@ fn cache_write_and_clear_and_stdin_and_passthrough() {
     .unwrap();
 
     // Stdin invocation
-    let out = cargo_bin_cmd!("explainshell")
+    let out = cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -170,7 +174,7 @@ fn cache_write_and_clear_and_stdin_and_passthrough() {
     assert!(stdout.contains("local man: mytool(1)"));
 
     // Cache stats should report 1 entry
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -180,7 +184,7 @@ fn cache_write_and_clear_and_stdin_and_passthrough() {
         .stdout(predicate::str::contains("1 entries"));
 
     // Passthrough `--` invocation
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -199,7 +203,7 @@ fn cache_write_and_clear_and_stdin_and_passthrough() {
         .stdout(predicate::str::contains("verbose mode"));
 
     // Clear cache
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -214,7 +218,7 @@ fn syntax_error_exits_with_code_2_and_caret() {
     let tmp = tempfile::tempdir().unwrap();
     let (cfg, cache, data) = setup_xdg(tmp.path());
 
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -231,7 +235,7 @@ fn corpus_install_from_zst_with_sha256_verification() {
     let (cfg, cache, data) = setup_xdg(tmp.path());
 
     let db_path = tmp.path().join("sample.db");
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -262,7 +266,7 @@ fn corpus_install_from_zst_with_sha256_verification() {
     )
     .unwrap();
 
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -282,11 +286,11 @@ fn corpus_install_from_zst_with_sha256_verification() {
 
 #[test]
 fn completions_generates_zsh_output() {
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .args(["completions", "zsh"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("#compdef explainshell"));
+        .stdout(predicate::str::contains("#compdef explain"));
 }
 
 #[test]
@@ -294,7 +298,7 @@ fn offline_unmatched_command_emits_try_target_os_hint() {
     let tmp = tempfile::tempdir().unwrap();
     let (cfg, cache, data) = setup_xdg(tmp.path());
 
-    let assert = cargo_bin_cmd!("explainshell")
+    let assert = cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -312,7 +316,11 @@ fn offline_unmatched_command_emits_try_target_os_hint() {
     let json: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
     let hints = json["hints"].as_array().unwrap();
     assert!(
-        hints.iter().any(|h| h["code"] == "try_target_os"),
+        hints.iter().any(|h| h["code"] == "try_target_os"
+            && h["suggested_command"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("explain --os ")),
         "expected try_target_os hint, got: {json}"
     );
 }
@@ -332,7 +340,7 @@ fn explicit_other_os_skips_local_and_uses_matching_corpus_pack() {
     .unwrap();
 
     // Install an `ubuntu` corpus pack containing GNU `sed` with `--in-place`.
-    cargo_bin_cmd!("explainshell")
+    cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -356,7 +364,7 @@ fn explicit_other_os_skips_local_and_uses_matching_corpus_pack() {
     };
 
     if other_os == "ubuntu" {
-        let out = cargo_bin_cmd!("explainshell")
+        let out = cargo_bin_cmd!("explain")
             .env("XDG_CONFIG_HOME", &cfg)
             .env("XDG_CACHE_HOME", &cache)
             .env("XDG_DATA_HOME", &data)
@@ -379,7 +387,7 @@ fn explicit_other_os_skips_local_and_uses_matching_corpus_pack() {
             .iter()
             .any(|s| { s["text"] == "--in-place" && s["source"]["kind"] == "corpus" }));
     } else {
-        let out = cargo_bin_cmd!("explainshell")
+        let out = cargo_bin_cmd!("explain")
             .env("XDG_CONFIG_HOME", &cfg)
             .env("XDG_CACHE_HOME", &cache)
             .env("XDG_DATA_HOME", &data)
@@ -398,7 +406,11 @@ fn explicit_other_os_skips_local_and_uses_matching_corpus_pack() {
             .success();
         let json: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
         let hints = json["hints"].as_array().unwrap();
-        assert!(hints.iter().any(|h| h["code"] == "offline_mode"));
+        assert!(hints.iter().any(|h| h["code"] == "offline_mode"
+            && h["suggested_command"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("explain --os freebsd")));
     }
 }
 
@@ -408,7 +420,7 @@ fn explicit_host_os_matches_default_behavior() {
     let tmp = tempfile::tempdir().unwrap();
     let (cfg, cache, data) = setup_xdg(tmp.path());
 
-    let default_out = cargo_bin_cmd!("explainshell")
+    let default_out = cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)
@@ -423,7 +435,7 @@ fn explicit_host_os_matches_default_behavior() {
         .assert()
         .success();
 
-    let explicit_out = cargo_bin_cmd!("explainshell")
+    let explicit_out = cargo_bin_cmd!("explain")
         .env("XDG_CONFIG_HOME", &cfg)
         .env("XDG_CACHE_HOME", &cache)
         .env("XDG_DATA_HOME", &data)

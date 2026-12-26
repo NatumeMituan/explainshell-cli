@@ -1,7 +1,7 @@
 # `explainshell-cli` Architecture & Design
 
 **Language:** Rust (edition 2021)  
-**Binary:** `explainshell`  
+**Binary:** `explain`  
 **Repository:** https://github.com/NatumeMituan/explainshell-cli  
 **License:** MIT
 
@@ -162,9 +162,9 @@ All modules exchange serializable types from [`src/model.rs`](src/model.rs). Eve
 ### Invocation Modes
 
 ```sh
-explainshell "tar -xzf app.tgz -C /opt"   # Quoted string (pipes, redirections, operators)
-explainshell -- grep -rn "TODO" src/       # Argument passthrough
-echo "systemctl restart nginx" | explainshell -   # Stdin
+explain "tar -xzf app.tgz -C /opt"   # Quoted string (pipes, redirections, operators)
+explain -- grep -rn "TODO" src/       # Argument passthrough
+echo "systemctl restart nginx" | explain -   # Stdin
 ```
 
 ### Flags & Subcommands

@@ -44,7 +44,7 @@ Overrides:
 ### OS-Label Detection & Hints
 
 - **OS label:** Cached once per process—`macOS <major>` via `sw_vers -productVersion` on macOS, `PRETTY_NAME` from `/etc/os-release` on Linux. Overridable via `os_label` in `config.toml`.
-- **OS-mismatch hint (`code: "os_mismatch"`):** When a command resolves locally (e.g., BSD `sed(1)`) and one or more flags remain `Unmatched`, the resolver checks installed corpus packs for that command. If a corpus defines the flag (e.g., GNU `sed --in-place`), it emits a hint suggesting `explainshell --corpus <pack> "<original command>"`.
+- **OS-mismatch hint (`code: "os_mismatch"`):** When a command resolves locally (e.g., BSD `sed(1)`) and one or more flags remain `Unmatched`, the resolver checks installed corpus packs for that command. If a corpus defines the flag (e.g., GNU `sed --in-place`), it emits a hint suggesting `explain --corpus <pack> "<original command>"`.
 - **Target-OS hint (`code: "try_target_os"`):** When a command is unmatched on the host OS, suggests re-running with `--os <alt>` rather than silently guessing another distro.
 - **Offline hint (`code: "offline_mode"`):** When `--os <other_os> --offline` cannot find a command locally in cache or corpus packs.
 

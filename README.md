@@ -2,12 +2,12 @@
 
 A fast, offline-first CLI counterpart to [explainshell.com](https://explainshell.com/), written in Rust.
 
-`explainshell` parses full POSIX/Bash syntax with [`brush-parser`](https://crates.io/crates/brush-parser), resolves documentation **locally first** (so BSD vs. GNU flag semantics match your actual OS), falls back to optional offline SQLite corpus packs for cross-OS commands, and tags **every explained token with explicit source provenance**.
+`explain` parses full POSIX/Bash syntax with [`brush-parser`](https://crates.io/crates/brush-parser), resolves documentation **locally first** (so BSD vs. GNU flag semantics match your actual OS), falls back to optional offline SQLite corpus packs for cross-OS commands, and tags **every explained token with explicit source provenance**.
 
 ## Highlights
 
 - **Local-first OS accuracy:** Uses embedded POSIX/Bash docs, your machine's `man` pages (`mandoc` + pure-Rust roff fallback), and hardened `--help` probing for modern subcommand CLIs (`docker compose up`, `git commit`, `cargo`, `kubectl`).
-- **Transparent cross-OS fetching (no heavy binary, no hosted packs):** If a command is missing locally, `explainshell` fetches your current OS's manpage on demand (and caches it offline). To query another OS—even when a local command exists—pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos`, or grab an offline SQLite pack with `explainshell corpus fetch ubuntu`.
+- **Transparent cross-OS fetching (no heavy binary, no hosted packs):** If a command is missing locally, `explain` fetches your current OS's manpage on demand (and caches it offline). To query another OS—even when a local command exists—pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos`, or grab an offline SQLite pack with `explain corpus fetch ubuntu`.
 - **Explicit source provenance:** Every span clearly shows where its explanation came from:
   - `[local man: tar(1) · macOS]`
   - `[local --help: docker compose up]`
@@ -16,14 +16,14 @@ A fast, offline-first CLI counterpart to [explainshell.com](https://explainshell
   - `[shell: &&]` / `[shell: grammar]` / `[shell builtin: set (posix)]`
   - `[unmatched]` (never silently dropped)
 - **Zero background daemons:** Local parse results live in flat JSON cache files (`$XDG_CACHE_HOME/explainshell-cli/local/`). Optional distro corpus packs are read-only SQLite `.db` files opened in-process only on fallback and closed immediately on exit.
-- **No scraping `explainshell.com`:** Build offline corpus packs from any manpage directory or tarball with `explainshell corpus build`, or install prebuilt `.db.zst` packs.
+- **No scraping `explainshell.com`:** Build offline corpus packs from any manpage directory or tarball with `explain corpus build`, or install prebuilt `.db.zst` packs.
 - **Safe `--help` fallback:** Never forwards user arguments, rejects untrusted/relative paths in `auto` mode, enforces a 500 ms process-group timeout and 512 KiB capture cap, sanitizes env vars, and can be disabled entirely with `--help-fallback never`.
 - **Three renderers:** Column-aligned Unicode connector diagram (with width-adaptive footnote mode), pipe-friendly `plain`, and versioned `json` (`schema_version: 1`).
 
 ## Showcase
 
 ```text
-$ explainshell "tar -xzf app.tgz -C /opt"
+$ explain "tar -xzf app.tgz -C /opt"
 
 tar -xzf app.tgz -C /opt
 └┬┘  ││└───┬───┘ └──┬──┘
@@ -37,7 +37,7 @@ tar -xzf app.tgz -C /opt
 Cross-OS command fallback with explicit corpus attribution:
 
 ```text
-$ explainshell "systemctl restart nginx && journalctl -u nginx -f"
+$ explain "systemctl restart nginx && journalctl -u nginx -f"
 
 systemctl restart nginx && journalctl -u nginx -f
 └───┬───┘ └──┬──┘ └─┬─┘ └┤ └───┬────┘ └──┬───┘ └┤
@@ -64,49 +64,49 @@ cargo install --path .
 
 ```sh
 # 1. Quoted command string (recommended for pipes, redirections, and operators)
-explainshell "FOO=1 sudo -u www-data find /var/log -name '*.log' -exec rm -f {} + 2>/dev/null"
+explain "FOO=1 sudo -u www-data find /var/log -name '*.log' -exec rm -f {} + 2>/dev/null"
 
 # 2. Argument passthrough
-explainshell -- grep -rn "TODO" src/
+explain -- grep -rn "TODO" src/
 
 # 3. Stdin
-echo "sed -i 's/foo/bar/g' file.txt" | explainshell -
+echo "sed -i 's/foo/bar/g' file.txt" | explain -
 
 # Output formats & cross-OS overrides
-explainshell --format diagram --width 100 "tar -xzf app.tgz -C /opt"
-explainshell --format plain "ls -la | wc -l"
-explainshell --format json "git commit -am 'initial'"
-explainshell --os ubuntu "systemctl restart nginx && journalctl -u nginx -f"
-explainshell --os ubuntu "sed --in-place 's/foo/bar/g' file.txt"
-explainshell --os arch "iptables -t nat -A POSTROUTING -j MASQUERADE"
-explainshell --offline --source local --help-fallback never "tar -xzf app.tgz"
+explain --format diagram --width 100 "tar -xzf app.tgz -C /opt"
+explain --format plain "ls -la | wc -l"
+explain --format json "git commit -am 'initial'"
+explain --os ubuntu "systemctl restart nginx && journalctl -u nginx -f"
+explain --os ubuntu "sed --in-place 's/foo/bar/g' file.txt"
+explain --os arch "iptables -t nat -A POSTROUTING -j MASQUERADE"
+explain --offline --source local --help-fallback never "tar -xzf app.tgz"
 ```
 
 ### Corpus Pack Management
 
 ```sh
 # Fetch an offline SQLite pack directly from official upstream mirrors (default: --core)
-explainshell corpus fetch ubuntu
-explainshell corpus fetch ubuntu --all --sections 1,8
+explain corpus fetch ubuntu
+explain corpus fetch ubuntu --all --sections 1,8
 
 # Build a read-only SQLite corpus pack from a local manpage tree or tarball
-explainshell corpus build /usr/share/man --name ubuntu-24.04 --os "Ubuntu 24.04"
+explain corpus build /usr/share/man --name ubuntu-24.04 --os "Ubuntu 24.04"
 
 # Install an existing .db or .db.zst pack from a file or URL
-explainshell corpus install ubuntu-24.04 --from ./ubuntu-24.04.db.zst
+explain corpus install ubuntu-24.04 --from ./ubuntu-24.04.db.zst
 
 # Inspect or manage packs
-explainshell corpus list
-explainshell corpus info ubuntu-24.04
-explainshell corpus remove ubuntu-24.04
+explain corpus list
+explain corpus info ubuntu-24.04
+explain corpus remove ubuntu-24.04
 ```
 
 ### Local Cache & Shell Completions
 
 ```sh
-explainshell cache stats
-explainshell cache clear
-explainshell completions zsh > ~/.zfunc/_explainshell
+explain cache stats
+explain cache clear
+explain completions zsh > ~/.zfunc/_explain
 ```
 
 ## Architecture & Design

@@ -404,7 +404,7 @@ impl Resolver {
                                 "'{flag}' is not documented in {local_label}, but is defined in corpus '{pack}'."
                             ),
                             suggested_command: Some(format!(
-                                "explainshell --corpus {pack} \"{original_input}\""
+                                "explain --corpus {pack} \"{original_input}\""
                             )),
                         });
                         break;
@@ -431,7 +431,7 @@ impl Resolver {
                             target.label()
                         ),
                         suggested_command: Some(format!(
-                            "explainshell --os {} \"{original_input}\"",
+                            "explain --os {} \"{original_input}\"",
                             target.id()
                         )),
                     });
@@ -452,7 +452,7 @@ impl Resolver {
                 TargetOs::all_names()
             ),
             suggested_command: Some(format!(
-                "explainshell --os {} \"{original_input}\"",
+                "explain --os {} \"{original_input}\"",
                 alt.id()
             )),
         });

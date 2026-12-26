@@ -2,7 +2,7 @@
 
 ← Back to [DESIGN.md](../DESIGN.md)
 
-> **No background process runs.** SQLite (`rusqlite` with `bundled`) is linked directly into the `explainshell` binary as an in-process library. When `explainshell` is not running, `.db` packs sit idle on disk. When local `man` or `--help` resolves a command, corpus `.db` files are never opened. On fallback, a pack is opened read-only, queried in `<2 ms`, and closed on exit.
+> **No background process runs.** SQLite (`rusqlite` with `bundled`) is linked directly into the `explain` binary as an in-process library. When `explain` is not running, `.db` packs sit idle on disk. When local `man` or `--help` resolves a command, corpus `.db` files are never opened. On fallback, a pack is opened read-only, queried in `<2 ms`, and closed on exit.
 
 ---
 
@@ -55,7 +55,7 @@ default_format = "auto"
 - **Envelope:** `{ mtime_unix_ns, size_bytes, extractor_version, doc: ParsedDoc }`.
 - **Invalidation:** returns a hit only when `extractor_version`, `mtime_unix_ns`, and `size_bytes` all match current filesystem metadata. OS or binary upgrades invalidate stale entries automatically.
 - **Concurrency:** writes to `<key>.json.tmp.<pid>` and atomically `rename(2)`s into place so parallel invocations never observe partial JSON.
-- **Management:** `explainshell cache stats` reports entry count and bytes; `explainshell cache clear` deletes cached files.
+- **Management:** `explain cache stats` reports entry count and bytes; `explain cache clear` deletes cached files.
 
 ---
 
@@ -95,13 +95,13 @@ CREATE INDEX idx_mappings_lookup ON mappings(alias, section, priority DESC);
 - Opens strictly with `OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX` and executes `PRAGMA query_only = ON;`.
 - Orders matches by command section preference (`1, 8, 6, 5, 7, 4, 3, 2`), then `priority DESC`, returning at most 1 row and decompressing `parsed_zstd` on demand.
 
-### Build Pipeline (`explainshell corpus build`)
+### Build Pipeline (`explain corpus build`)
 - Accepts either a directory tree (skipping localized non-`man*` subdirectories under `man/`) or a `.tar` / `.tar.gz` / `.tar.xz` / `.tar.zst` archive.
 - Filters to sections `1, 5, 6, 7, 8` and handles `.gz`/`.xz`/`.zst`/`.bz2` filename suffixes.
 - Extracts pages in parallel with `rayon` (pure-Rust `roff` by default; pass `--use-mandoc` to invoke `mandoc`).
 - Writes into `<out>.db.tmp` inside a single SQLite transaction, resolves `.so` redirect entries into `mappings` (priority `80`), records `NAME` aliases (priority `50`), creates `idx_mappings_lookup`, runs `PRAGMA journal_mode = DELETE; ANALYZE; VACUUM;` so no `-wal`/`-shm` sidecars exist, and atomically renames into place.
 
 ### User-Side Fetch & Install
-- **`explainshell corpus fetch <os>`:** Downloads manpages directly from official upstream servers (bounded `rayon` pool: 6 threads for `--core`, 8 threads for `--all`) and compiles them into a local single-file SQLite `.db` pack via `build_corpus_from_docs`. By default it fetches the curated `--core` preset (~150 common Linux/GNU/DevOps commands); `--all` scrapes the full section index for `ubuntu`.
-- **`explainshell corpus install <pack> --from <url-or-file>`:** Installs an existing `.db` or `.db.zst` pack from disk or HTTP(S) (`ureq`), verifies companion `<file>.sha256` checksums on local files, validates the SQLite schema in `<pack>.db.tmp`, atomically activates `<pack>.db`, and updates `manifest.json`.
+- **`explain corpus fetch <os>`:** Downloads manpages directly from official upstream servers (bounded `rayon` pool: 6 threads for `--core`, 8 threads for `--all`) and compiles them into a local single-file SQLite `.db` pack via `build_corpus_from_docs`. By default it fetches the curated `--core` preset (~150 common Linux/GNU/DevOps commands); `--all` scrapes the full section index for `ubuntu`.
+- **`explain corpus install <pack> --from <url-or-file>`:** Installs an existing `.db` or `.db.zst` pack from disk or HTTP(S) (`ureq`), verifies companion `<file>.sha256` checksums on local files, validates the SQLite schema in `<pack>.db.tmp`, atomically activates `<pack>.db`, and updates `manifest.json`.
 - No prebuilt packs are hosted in GitHub Releases—all corpus fetching and building stays entirely on the user side.

@@ -13,7 +13,7 @@ name = "explainshell_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "explainshell"
+name = "explain"
 path = "src/main.rs"
 
 [dependencies]

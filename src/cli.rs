@@ -12,7 +12,7 @@ use crate::resolver::SourceMode;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "explainshell",
+    name = "explain",
     version,
     about = "Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance"
 )]

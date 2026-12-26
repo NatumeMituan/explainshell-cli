@@ -24,7 +24,7 @@ const MACOS_MANPATH: &str = "macOS+27.3.1";
 const DEFAULT_SECTIONS: &[u8] = &[1, 8, 6, 5];
 
 /// Curated `--core` list of common cross-OS, Linux, GNU, and DevOps utilities
-/// fetched by `explainshell corpus fetch <os>`.
+/// fetched by `explain corpus fetch <os>`.
 pub const CORE_COMMANDS: &[&str] = &[
     // Coreutils & file/text manipulation
     "ls",
@@ -613,7 +613,7 @@ pub fn fetch_corpus_pack(
     let jobs: Vec<(String, Vec<u8>)> = if all {
         if os != TargetOs::Ubuntu {
             return Err(anyhow!(
-                "--all is currently supported only for 'ubuntu'. Use the default --core preset for '{}', or build from local manpages with `explainshell corpus build <dir>`.",
+                "--all is currently supported only for 'ubuntu'. Use the default --core preset for '{}', or build from local manpages with `explain corpus build <dir>`.",
                 os.id()
             ));
         }

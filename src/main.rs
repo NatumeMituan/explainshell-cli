@@ -45,7 +45,7 @@ fn run() -> Result<ExitCode> {
             }
             Commands::Completions { shell } => {
                 let mut command = Cli::command();
-                generate(shell, &mut command, "explainshell", &mut io::stdout());
+                generate(shell, &mut command, "explain", &mut io::stdout());
                 Ok(ExitCode::SUCCESS)
             }
         };
@@ -66,7 +66,7 @@ fn run() -> Result<ExitCode> {
     let input = read_input_command(&cli.args)?;
     if input.trim().is_empty() {
         return Err(anyhow!(
-            "no command provided. Usage: explainshell \"<command>\" (or pipe via `explainshell -`)"
+            "no command provided. Usage: explain \"<command>\" (or pipe via `explain -`)"
         ));
     }
 

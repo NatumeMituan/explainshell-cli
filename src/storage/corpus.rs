@@ -360,7 +360,7 @@ enum ExtractedItem {
 }
 
 /// Writes already-extracted `ParsedDoc` records into a single-file, read-optimized
-/// SQLite corpus pack (used by `explainshell corpus fetch`).
+/// SQLite corpus pack (used by `explain corpus fetch`).
 pub fn build_corpus_from_docs(
     docs: Vec<ParsedDoc>,
     pack_name: &str,
