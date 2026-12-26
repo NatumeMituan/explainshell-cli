@@ -103,7 +103,11 @@ explainshell completions zsh > ~/.zfunc/_explainshell
 
 ## Architecture & Design
 
-See [DESIGN.md](DESIGN.md) for the full architecture document, data model, SQLite corpus DDL, `--help` security model, width-adaptive diagram layout algorithm, and performance budgets.
+- [DESIGN.md](DESIGN.md) — system overview, core data model, crate layout, CLI surface, testing & CI
+- [docs/parsing-and-matching.md](docs/parsing-and-matching.md) — `brush-parser` integration, flag clustering, wrappers & command quirks
+- [docs/resolution-and-extraction.md](docs/resolution-and-extraction.md) — local-first cascade, builtins, `mandoc`/roff extractors & `--help` security model
+- [docs/storage-and-corpus.md](docs/storage-and-corpus.md) — zero-daemon split storage, flat JSON cache & read-only SQLite corpus packs
+- [docs/rendering.md](docs/rendering.md) — Unicode diagram geometry, footnote fallback, `plain`/`json` formats & performance budgets
 
 ## Development
 
