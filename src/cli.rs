@@ -218,6 +218,18 @@ pub enum CorpusAction {
         /// Corpus pack name
         pack: String,
     },
+    /// Reparse an installed schema v2 corpus pack offline using the current extractor
+    Rebuild {
+        /// Corpus pack name (omit when using --all)
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        pack: Option<String>,
+        /// Rebuild all installed corpus packs
+        #[arg(long)]
+        all: bool,
+        /// Use `mandoc` when available during extraction (slower than pure-Rust roff)
+        #[arg(long)]
+        use_mandoc: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

@@ -9,7 +9,9 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use crate::model::{ArgCardinality, OptionSpec, ParsedDoc, SourceProvenance, EXTRACTOR_VERSION};
+use crate::model::{
+    ArgCardinality, OptionSpec, ParsedDoc, SourceProvenance, EXTRACTOR_FINGERPRINT,
+};
 
 const RAW_BUILTINS: &str = include_str!("../data/shell_builtins.json");
 
@@ -79,7 +81,7 @@ fn store() -> &'static BuiltinStore {
                     shell: b.shell,
                     name: b.name.clone(),
                 },
-                extractor_version: EXTRACTOR_VERSION,
+                extractor_version: EXTRACTOR_FINGERPRINT.to_string(),
             };
             builtins.insert(b.name, doc);
         }

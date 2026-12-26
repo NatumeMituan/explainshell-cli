@@ -18,8 +18,12 @@ use serde::{Deserialize, Serialize};
 use tar::Archive;
 use xz2::read::XzDecoder;
 
-use crate::extractor::{decompress_if_needed, detect_so_redirect, extract_manpage_from_source};
-use crate::model::{ParsedDoc, SourceProvenance, CORPUS_SCHEMA_VERSION, EXTRACTOR_VERSION};
+use crate::extractor::{
+    decompress_if_needed, detect_so_redirect, extract_manpage_from_source, parse_rendered_manpage,
+};
+use crate::model::{
+    ParsedDoc, RawSourceFormat, SourceProvenance, CORPUS_SCHEMA_VERSION, EXTRACTOR_FINGERPRINT,
+};
 use crate::storage::sha256_hex;
 
 /// Preferred manpage section lookup order (commands before file formats/library calls).
@@ -35,6 +39,21 @@ pub struct PackInfo {
     pub page_count: u64,
     pub size_bytes: u64,
     pub path: PathBuf,
+}
+
+impl PackInfo {
+    /// Returns true when this pack was built with a different extractor fingerprint
+    /// than the current binary.
+    pub fn is_outdated(&self) -> bool {
+        self.extractor_version != EXTRACTOR_FINGERPRINT
+    }
+}
+
+/// Input page pairing a parsed document with its raw source for schema v2 corpus packs.
+pub struct CorpusPageInput {
+    pub doc: ParsedDoc,
+    pub raw_source: String,
+    pub source_format: RawSourceFormat,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -356,6 +375,8 @@ enum ExtractedItem {
         summary: String,
         aliases: Vec<String>,
         parsed_zstd: Vec<u8>,
+        raw_zstd: Vec<u8>,
+        source_format: RawSourceFormat,
     },
     Redirect {
         alias: String,
@@ -365,10 +386,10 @@ enum ExtractedItem {
     },
 }
 
-/// Writes already-extracted `ParsedDoc` records into a single-file, read-optimized
-/// SQLite corpus pack (used by `explain corpus fetch`).
-pub fn build_corpus_from_docs(
-    docs: Vec<ParsedDoc>,
+/// Writes already-extracted `CorpusPageInput` records (including raw source) into a
+/// single-file, read-optimized schema v2 SQLite corpus pack (used by `explain corpus fetch`).
+pub fn build_corpus_from_pages(
+    pages: Vec<CorpusPageInput>,
     pack_name: &str,
     os_label: &str,
     source_description: &str,
@@ -391,11 +412,13 @@ pub fn build_corpus_from_docs(
                 value TEXT NOT NULL
             );
             CREATE TABLE manpages (
-                id          INTEGER PRIMARY KEY,
-                canonical   TEXT NOT NULL,
-                section     INTEGER NOT NULL,
-                summary     TEXT NOT NULL,
-                parsed_zstd BLOB NOT NULL,
+                id            INTEGER PRIMARY KEY,
+                canonical     TEXT NOT NULL,
+                section       INTEGER NOT NULL,
+                summary       TEXT NOT NULL,
+                parsed_zstd   BLOB NOT NULL,
+                raw_zstd      BLOB,
+                source_format TEXT,
                 UNIQUE(canonical, section)
             );
             CREATE TABLE mappings (
@@ -412,22 +435,25 @@ pub fn build_corpus_from_docs(
 
         {
             let mut ins_page = tx.prepare(
-                "INSERT OR REPLACE INTO manpages (canonical, section, summary, parsed_zstd)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO manpages (canonical, section, summary, parsed_zstd, raw_zstd, source_format)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             let mut ins_map = tx.prepare(
                 "INSERT OR IGNORE INTO mappings (alias, section, manpage_id, priority)
                  VALUES (?1, ?2, ?3, ?4)",
             )?;
 
-            for doc in docs {
+            for page in pages {
+                let doc = page.doc;
                 let sec = doc.section.unwrap_or(1);
                 let canonical = doc.name.clone();
                 let summary = doc.summary.clone();
                 let aliases = doc.aliases.clone();
                 let json = serde_json::to_vec(&doc)?;
                 let parsed_zstd = zstd::encode_all(json.as_slice(), 3)?;
-                ins_page.execute(params![canonical, sec, summary, parsed_zstd])?;
+                let raw_zstd = zstd::encode_all(page.raw_source.as_bytes(), 3)?;
+                let fmt = page.source_format.as_str();
+                ins_page.execute(params![canonical, sec, summary, parsed_zstd, raw_zstd, fmt])?;
                 let id = tx.last_insert_rowid();
                 ins_map.execute(params![canonical, sec, id, 100i64])?;
                 for alias in aliases {
@@ -443,7 +469,7 @@ pub fn build_corpus_from_docs(
             ("pack_name", pack_name.to_string()),
             ("os_label", os_label.to_string()),
             ("built_at", built_at),
-            ("extractor_version", EXTRACTOR_VERSION.to_string()),
+            ("extractor_version", EXTRACTOR_FINGERPRINT.to_string()),
             ("page_count", page_count.to_string()),
             ("source_description", source_description.to_string()),
         ];
@@ -472,6 +498,282 @@ pub fn build_corpus_from_docs(
         )
     })?;
     read_pack_info(out_path)
+}
+
+/// Reparses an installed schema v2 corpus pack offline in place using the current extractor.
+pub fn rebuild_corpus_pack(path: &Path, prefer_mandoc: bool) -> Result<PackInfo> {
+    let conn = open_readonly(path)?;
+    let mut meta: HashMap<String, String> = HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT key, value FROM metadata")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (k, v) = row?;
+            meta.insert(k, v);
+        }
+    }
+
+    let pack_name = meta.get("pack_name").cloned().unwrap_or_else(|| {
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown")
+            .to_string()
+    });
+    let os_label = meta
+        .get("os_label")
+        .cloned()
+        .unwrap_or_else(|| "unknown".to_string());
+    let schema_version = meta
+        .get("schema_version")
+        .cloned()
+        .unwrap_or_else(|| "1".to_string());
+    let source_description = meta.get("source_description").cloned().unwrap_or_default();
+
+    let mut has_raw_zstd = false;
+    let mut has_source_format = false;
+    {
+        let mut stmt = conn.prepare("PRAGMA table_info(manpages)")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+        for row in rows {
+            match row?.as_str() {
+                "raw_zstd" => has_raw_zstd = true,
+                "source_format" => has_source_format = true,
+                _ => {}
+            }
+        }
+    }
+    if !has_raw_zstd || !has_source_format {
+        return Err(anyhow!(
+            "corpus pack '{pack_name}' (schema v{schema_version}) does not contain raw manpage sources and cannot be rebuilt offline. Re-run 'explain corpus fetch', 'explain corpus build', or 'explain corpus install' once to upgrade it to schema v2."
+        ));
+    }
+
+    struct StoredPage {
+        id: i64,
+        canonical: String,
+        section: u8,
+        raw_zstd: Vec<u8>,
+        source_format: String,
+    }
+
+    let mut stored_pages = Vec::new();
+    {
+        let mut stmt =
+            conn.prepare("SELECT id, canonical, section, raw_zstd, source_format FROM manpages")?;
+        let rows = stmt.query_map([], |row| {
+            let raw_zstd: Option<Vec<u8>> = row.get(3)?;
+            let source_format: Option<String> = row.get(4)?;
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, u8>(2)?,
+                raw_zstd,
+                source_format,
+            ))
+        })?;
+        for row in rows {
+            let (id, canonical, section, raw_zstd, source_format) = row?;
+            let (Some(raw_zstd), Some(source_format)) = (raw_zstd, source_format) else {
+                return Err(anyhow!(
+                    "corpus pack '{pack_name}' (schema v{schema_version}) is missing raw source for '{canonical}({section})' and cannot be rebuilt offline. Re-run 'explain corpus fetch', 'explain corpus build', or 'explain corpus install' once to upgrade it to schema v2."
+                ));
+            };
+            stored_pages.push(StoredPage {
+                id,
+                canonical,
+                section,
+                raw_zstd,
+                source_format,
+            });
+        }
+    }
+
+    // Preserve `.so` redirect mappings (priority 80) and upstream `.so` aliases (priority 50).
+    let mut preserved_mappings: HashMap<i64, Vec<(String, u8, i64)>> = HashMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT manpage_id, alias, section, priority FROM mappings WHERE priority != 100",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, u8>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, alias, section, priority) = row?;
+            preserved_mappings
+                .entry(id)
+                .or_default()
+                .push((alias, section, priority));
+        }
+    }
+    drop(conn);
+
+    struct RebuiltPage {
+        old_id: i64,
+        canonical: String,
+        section: u8,
+        summary: String,
+        aliases: Vec<String>,
+        parsed_zstd: Vec<u8>,
+        raw_zstd: Vec<u8>,
+        source_format: String,
+    }
+
+    let is_upstream_fetch = source_description.starts_with("upstream fetch:");
+    let rebuilt: Vec<RebuiltPage> = stored_pages
+        .into_par_iter()
+        .map(|page| -> Result<RebuiltPage> {
+            let raw_bytes = zstd::decode_all(page.raw_zstd.as_slice()).with_context(|| {
+                format!(
+                    "failed to decompress raw source for '{}({})'",
+                    page.canonical, page.section
+                )
+            })?;
+            let raw_text = String::from_utf8_lossy(&raw_bytes);
+            let fmt = RawSourceFormat::parse(&page.source_format).unwrap_or(RawSourceFormat::Roff);
+            let prov = SourceProvenance::Corpus {
+                pack: pack_name.clone(),
+                page: page.canonical.clone(),
+                section: page.section,
+                os_label: os_label.clone(),
+            };
+            let doc = match fmt {
+                RawSourceFormat::Roff => extract_manpage_from_source(
+                    &raw_text,
+                    &page.canonical,
+                    Some(page.section),
+                    prov,
+                    prefer_mandoc,
+                ),
+                RawSourceFormat::RenderedText => {
+                    parse_rendered_manpage(&raw_text, &page.canonical, Some(page.section), prov)
+                }
+            };
+            let json = serde_json::to_vec(&doc)?;
+            let parsed_zstd = zstd::encode_all(json.as_slice(), 3)?;
+            Ok(RebuiltPage {
+                old_id: page.id,
+                canonical: page.canonical,
+                section: page.section,
+                summary: doc.summary,
+                aliases: doc.aliases,
+                parsed_zstd,
+                raw_zstd: page.raw_zstd,
+                source_format: page.source_format,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let tmp_path = path.with_extension("db.tmp");
+    if tmp_path.exists() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    {
+        let mut out_conn = Connection::open(&tmp_path)
+            .with_context(|| format!("failed to create temp db {}", tmp_path.display()))?;
+        out_conn.execute_batch(
+            "CREATE TABLE metadata (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE manpages (
+                id            INTEGER PRIMARY KEY,
+                canonical     TEXT NOT NULL,
+                section       INTEGER NOT NULL,
+                summary       TEXT NOT NULL,
+                parsed_zstd   BLOB NOT NULL,
+                raw_zstd      BLOB,
+                source_format TEXT,
+                UNIQUE(canonical, section)
+            );
+            CREATE TABLE mappings (
+                alias      TEXT NOT NULL,
+                section    INTEGER NOT NULL,
+                manpage_id INTEGER NOT NULL REFERENCES manpages(id) ON DELETE CASCADE,
+                priority   INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(alias, section, manpage_id)
+            );",
+        )?;
+
+        let tx = out_conn.transaction()?;
+        let mut page_count: u64 = 0;
+        {
+            let mut ins_page = tx.prepare(
+                "INSERT OR REPLACE INTO manpages (canonical, section, summary, parsed_zstd, raw_zstd, source_format)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            let mut ins_map = tx.prepare(
+                "INSERT OR IGNORE INTO mappings (alias, section, manpage_id, priority)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+
+            for page in rebuilt {
+                ins_page.execute(params![
+                    page.canonical,
+                    page.section,
+                    page.summary,
+                    page.parsed_zstd,
+                    page.raw_zstd,
+                    page.source_format
+                ])?;
+                let new_id = tx.last_insert_rowid();
+                ins_map.execute(params![page.canonical, page.section, new_id, 100i64])?;
+                for alias in page.aliases {
+                    ins_map.execute(params![alias, page.section, new_id, 50i64])?;
+                }
+                if let Some(extra) = preserved_mappings.get(&page.old_id) {
+                    for (alias, sec, priority) in extra {
+                        if *priority == 80 || (is_upstream_fetch && *priority == 50) {
+                            ins_map.execute(params![alias, sec, new_id, priority])?;
+                        }
+                    }
+                }
+                page_count += 1;
+            }
+        }
+
+        let built_at = now_rfc3339();
+        let meta_rows = [
+            ("schema_version", CORPUS_SCHEMA_VERSION.to_string()),
+            ("pack_name", pack_name),
+            ("os_label", os_label),
+            ("built_at", built_at),
+            ("extractor_version", EXTRACTOR_FINGERPRINT.to_string()),
+            ("page_count", page_count.to_string()),
+            ("source_description", source_description),
+        ];
+        {
+            let mut ins_meta =
+                tx.prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES (?1, ?2)")?;
+            for (k, v) in meta_rows {
+                ins_meta.execute(params![k, v])?;
+            }
+        }
+        tx.commit()?;
+
+        out_conn.execute_batch(
+            "CREATE INDEX idx_mappings_lookup ON mappings(alias, section, priority DESC);
+             PRAGMA journal_mode = DELETE;
+             ANALYZE;
+             VACUUM;",
+        )?;
+    }
+
+    fs::rename(&tmp_path, path).with_context(|| {
+        format!(
+            "failed to move {} -> {}",
+            tmp_path.display(),
+            path.display()
+        )
+    })?;
+    read_pack_info(path)
 }
 
 /// Builds a single-file, read-optimized SQLite corpus pack from a manpages directory
@@ -523,12 +825,15 @@ pub fn build_corpus_pack(
             );
             let json = serde_json::to_vec(&doc).ok()?;
             let zstd_blob = zstd::encode_all(json.as_slice(), 3).ok()?;
+            let raw_zstd = zstd::encode_all(text.as_bytes(), 3).ok()?;
             Some(ExtractedItem::Page {
                 canonical: entry.canonical,
                 section: entry.section,
                 summary: doc.summary,
                 aliases: doc.aliases,
                 parsed_zstd: zstd_blob,
+                raw_zstd,
+                source_format: RawSourceFormat::Roff,
             })
         })
         .collect();
@@ -550,11 +855,13 @@ pub fn build_corpus_pack(
                 value TEXT NOT NULL
             );
             CREATE TABLE manpages (
-                id          INTEGER PRIMARY KEY,
-                canonical   TEXT NOT NULL,
-                section     INTEGER NOT NULL,
-                summary     TEXT NOT NULL,
-                parsed_zstd BLOB NOT NULL,
+                id            INTEGER PRIMARY KEY,
+                canonical     TEXT NOT NULL,
+                section       INTEGER NOT NULL,
+                summary       TEXT NOT NULL,
+                parsed_zstd   BLOB NOT NULL,
+                raw_zstd      BLOB,
+                source_format TEXT,
                 UNIQUE(canonical, section)
             );
             CREATE TABLE mappings (
@@ -573,8 +880,8 @@ pub fn build_corpus_pack(
 
         {
             let mut ins_page = tx.prepare(
-                "INSERT OR REPLACE INTO manpages (canonical, section, summary, parsed_zstd)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO manpages (canonical, section, summary, parsed_zstd, raw_zstd, source_format)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             let mut ins_map = tx.prepare(
                 "INSERT OR IGNORE INTO mappings (alias, section, manpage_id, priority)
@@ -589,8 +896,17 @@ pub fn build_corpus_pack(
                         summary,
                         aliases,
                         parsed_zstd,
+                        raw_zstd,
+                        source_format,
                     } => {
-                        ins_page.execute(params![canonical, section, summary, parsed_zstd])?;
+                        ins_page.execute(params![
+                            canonical,
+                            section,
+                            summary,
+                            parsed_zstd,
+                            raw_zstd,
+                            source_format.as_str()
+                        ])?;
                         let id = tx.last_insert_rowid();
                         page_ids.insert((canonical.clone(), section), id);
                         // Canonical name gets highest priority.
@@ -624,7 +940,7 @@ pub fn build_corpus_pack(
             ("pack_name", pack_name.to_string()),
             ("os_label", os_label.to_string()),
             ("built_at", built_at),
-            ("extractor_version", EXTRACTOR_VERSION.to_string()),
+            ("extractor_version", EXTRACTOR_FINGERPRINT.to_string()),
             ("page_count", page_count.to_string()),
             ("source_description", input.display().to_string()),
         ];

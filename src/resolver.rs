@@ -18,7 +18,7 @@ use crate::extractor::help::{
 use crate::extractor::{extract_manpage_file, read_manpage_source};
 use crate::model::{Hint, ParsedDoc, SourceProvenance};
 use crate::parser::{unquote_token, ParsedToken};
-use crate::remote::{fetch_manpage, RemoteCache, TargetOs};
+use crate::remote::{fetch_manpage_with_raw, RemoteCache, TargetOs};
 use crate::storage::corpus::CorpusManager;
 use crate::storage::local_cache::{file_fingerprint, LocalCache};
 
@@ -257,8 +257,9 @@ impl Resolver {
         if ctx.offline {
             return None;
         }
-        let doc = fetch_manpage(os, query)?;
-        let _ = self.remote_cache.put(os, query, &doc);
+        let (raw, doc) = fetch_manpage_with_raw(os, query)?;
+        let _ = self.remote_cache.put_raw(os, query, &raw);
+        let _ = self.remote_cache.put_parsed(os, query, &doc);
         Some(doc)
     }
 

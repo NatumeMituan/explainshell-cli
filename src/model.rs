@@ -2,20 +2,84 @@
 //!
 //! Key types: `ByteSpan`, `SourceProvenance`, `OptionSpec`, `SubcommandSpec`, `ParsedDoc`,
 //! `SpanKind`, `ExplainedSpan`, `Hint`, and `Explanation` (`schema_version: 1`).
-//! Also holds `EXTRACTOR_VERSION`, `OUTPUT_SCHEMA_VERSION`, and `CORPUS_SCHEMA_VERSION`.
+//! Also holds `EXTRACTOR_FINGERPRINT`, `OUTPUT_SCHEMA_VERSION`, and `CORPUS_SCHEMA_VERSION`.
 //! See `docs/developer/architecture.md` and `docs/user/json-output.md`.
 
 use serde::{Deserialize, Serialize};
 
-/// Current version of the extractor output schema.
-/// Bump when extraction logic changes meaningfully to invalidate cached JSON docs.
-pub const EXTRACTOR_VERSION: u16 = 2;
+/// Compile-time 16-char SHA-256 fingerprint of `src/extractor/`.
+/// Automatically changes whenever extractor code is modified.
+pub const EXTRACTOR_FINGERPRINT: &str = env!("EXTRACTOR_FINGERPRINT");
 
 /// Current JSON output schema version.
 pub const OUTPUT_SCHEMA_VERSION: u8 = 1;
 
 /// Current SQLite corpus pack schema version.
-pub const CORPUS_SCHEMA_VERSION: &str = "1";
+pub const CORPUS_SCHEMA_VERSION: &str = "2";
+
+/// Source format stored alongside cached remote pages and schema v2 corpus packs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RawSourceFormat {
+    Roff,
+    RenderedText,
+}
+
+impl RawSourceFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Roff => "roff",
+            Self::RenderedText => "rendered_text",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "roff" => Some(Self::Roff),
+            "rendered_text" => Some(Self::RenderedText),
+            _ => None,
+        }
+    }
+}
+
+fn deserialize_extractor_version<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Visitor;
+    impl<'de> serde::de::Visitor<'de> for Visitor {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a string, integer, or null extractor version")
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+            Ok(v)
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(String::new())
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(String::new())
+        }
+    }
+    deserializer.deserialize_any(Visitor)
+}
 
 /// Half-open byte range `[start, end)` into the original input command string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -181,7 +245,8 @@ pub struct ParsedDoc {
     pub options: Vec<OptionSpec>,
     pub subcommands: Vec<SubcommandSpec>,
     pub provenance: SourceProvenance,
-    pub extractor_version: u16,
+    #[serde(default, deserialize_with = "deserialize_extractor_version")]
+    pub extractor_version: String,
 }
 
 impl ParsedDoc {

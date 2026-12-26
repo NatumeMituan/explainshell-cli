@@ -84,9 +84,9 @@ All embedded shell documentation lives in [`data/shell_builtins.json`](../../dat
 
 | Constant | Current | Bump when… | Effect |
 |---|---|---|---|
-| `EXTRACTOR_VERSION` | `2` | Manpage or `--help` parsing changes in a way that improves or alters `ParsedDoc` output (even non-breaking). | Automatically invalidates local and remote JSON cache entries; new corpus packs record the new value in `metadata`. |
+| `EXTRACTOR_FINGERPRINT` | *(computed by `build.rs`)* | Automatic — 16-char SHA-256 of `src/extractor/*.rs`. No manual bump needed. | Sweeps `local/` and `remote/parsed/` caches on mismatch (reparsing remote entries from `remote/raw/`); marks older corpus packs `[outdated]` in `corpus list`/`info`. |
 | `OUTPUT_SCHEMA_VERSION` | `1` | `--format json` makes a breaking structural change (renamed/removed field, changed type, incompatible enum semantics). | Emitted as `schema_version` in JSON output so downstream consumers can detect breaking changes. |
-| `CORPUS_SCHEMA_VERSION` | `"1"` | SQLite corpus DDL (`metadata`, `manpages`, `mappings`, indexes) changes incompatibly. | Stored in corpus `metadata` table (`schema_version`). |
+| `CORPUS_SCHEMA_VERSION` | `"2"` | SQLite corpus DDL (`metadata`, `manpages`, `mappings`, indexes) changes incompatibly. | Stored in corpus `metadata` table (`schema_version`). |
 
 ## See also
 

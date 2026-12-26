@@ -107,15 +107,31 @@ explain corpus install [OPTIONS] --from <FROM> <PACK>
 
 #### `explain corpus list`
 
-List installed corpus packs with their OS label, page count, size (KB), and path. When none are installed, prints the corpora directory path.
+List installed corpus packs with their OS label, page count, size (KB), and path. Packs built with an older extractor fingerprint are flagged with `[outdated]`. When none are installed, prints the corpora directory path.
 
 #### `explain corpus info <PACK>`
 
-Show metadata for an installed corpus pack (`pack_name`, `os_label`, `schema_version`, `extractor_version`, `built_at`, `page_count`, `size_bytes`, `path`).
+Show metadata for an installed corpus pack (`pack_name`, `os_label`, `schema_version`, `extractor_version` with `current`/`outdated` status, `built_at`, `page_count`, `size_bytes`, `path`).
 
 #### `explain corpus remove <PACK>`
 
 Remove an installed corpus pack and update `manifest.json`.
+
+#### `explain corpus rebuild <PACK> | --all`
+
+Reparse installed schema v2 corpus pack(s) offline in place using the current extractor fingerprint (reads stored raw sources; no network access or original tarball required).
+
+```text
+explain corpus rebuild [OPTIONS] <PACK | --all>
+```
+
+| Argument / Option | Description |
+|---|---|
+| `<PACK>` | Installed corpus pack name to rebuild (conflicts with `--all`). |
+| `--all` | Rebuild all installed corpus packs. |
+| `--use-mandoc` | Use `mandoc` when available during extraction (slower than the default pure-Rust roff extractor). |
+
+Legacy schema v1 packs do not contain raw sources and return an error instructing you to re-run `explain corpus fetch`, `build`, or `install` once.
 
 ### `explain cache`
 
@@ -123,7 +139,7 @@ Manage the flat JSON documentation caches.
 
 #### `explain cache stats`
 
-Print the path, entry count, and total size in bytes for both the local cache and the remote cache.
+Print the path, entry counts (raw and parsed for the remote cache), and total size in bytes for both the local cache and the remote cache.
 
 #### `explain cache clear`
 

@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use crate::extractor::{make_summary, normalize_whitespace, parse_option_header};
-use crate::model::{OptionSpec, ParsedDoc, SourceProvenance, SubcommandSpec, EXTRACTOR_VERSION};
+use crate::model::{
+    OptionSpec, ParsedDoc, SourceProvenance, SubcommandSpec, EXTRACTOR_FINGERPRINT,
+};
 
 /// Hard execution timeout for `--help` probes (see `docs/developer/resolution-and-extraction.md`).
 pub const HELP_TIMEOUT: Duration = Duration::from_millis(500);
@@ -385,7 +387,7 @@ pub fn parse_help_text(
             binary_path: binary_path.to_string(),
             os_label: os_label.to_string(),
         },
-        extractor_version: EXTRACTOR_VERSION,
+        extractor_version: EXTRACTOR_FINGERPRINT.to_string(),
     }
 }
 

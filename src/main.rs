@@ -13,12 +13,12 @@ use clap_complete::generate;
 
 use explainshell_cli::cli::{AppConfig, AppPaths, CacheAction, Cli, Commands, CorpusAction};
 use explainshell_cli::matcher;
-use explainshell_cli::model::Explanation;
+use explainshell_cli::model::{Explanation, EXTRACTOR_FINGERPRINT};
 use explainshell_cli::parser;
 use explainshell_cli::remote::{fetch_corpus_pack, RemoteCache, TargetOs};
 use explainshell_cli::render::{detect_terminal_width, render, stdout_is_tty, RenderOptions};
 use explainshell_cli::resolver::{detect_os_label, ResolveContext, Resolver};
-use explainshell_cli::storage::corpus::{build_corpus_pack, CorpusManager};
+use explainshell_cli::storage::corpus::{build_corpus_pack, rebuild_corpus_pack, CorpusManager};
 use explainshell_cli::storage::local_cache::LocalCache;
 
 fn main() -> ExitCode {
@@ -229,23 +229,33 @@ fn handle_corpus(action: CorpusAction, corpus: &CorpusManager) -> Result<()> {
                 println!("No corpus packs installed in {}", corpus.dir().display());
             } else {
                 for p in packs {
+                    let status = if p.is_outdated() { "  [outdated]" } else { "" };
                     println!(
-                        "{:<20} {:<16} {:>6} pages  {:>8} KB  {}",
+                        "{:<20} {:<16} {:>6} pages  {:>8} KB  {}{}",
                         p.pack_name,
                         p.os_label,
                         p.page_count,
                         p.size_bytes / 1024,
-                        p.path.display()
+                        p.path.display(),
+                        status
                     );
                 }
             }
         }
         CorpusAction::Info { pack } => {
             let info = corpus.info(&pack)?;
+            let status = if info.is_outdated() {
+                format!(
+                    "outdated; current {EXTRACTOR_FINGERPRINT} — run 'explain corpus rebuild {}'",
+                    info.pack_name
+                )
+            } else {
+                "current".to_string()
+            };
             println!("pack_name:         {}", info.pack_name);
             println!("os_label:          {}", info.os_label);
             println!("schema_version:    {}", info.schema_version);
-            println!("extractor_version: {}", info.extractor_version);
+            println!("extractor_version: {} ({status})", info.extractor_version);
             println!("built_at:          {}", info.built_at);
             println!("page_count:        {}", info.page_count);
             println!("size_bytes:        {}", info.size_bytes);
@@ -254,6 +264,57 @@ fn handle_corpus(action: CorpusAction, corpus: &CorpusManager) -> Result<()> {
         CorpusAction::Remove { pack } => {
             corpus.remove(&pack)?;
             println!("Removed corpus '{pack}'");
+        }
+        CorpusAction::Rebuild {
+            pack,
+            all,
+            use_mandoc,
+        } => {
+            if all {
+                let packs = corpus.list()?;
+                if packs.is_empty() {
+                    println!("No corpus packs installed in {}", corpus.dir().display());
+                } else {
+                    let mut failures = 0usize;
+                    for p in packs {
+                        match rebuild_corpus_pack(&p.path, use_mandoc) {
+                            Ok(info) => {
+                                let _ = corpus.record_installed_file(&p.path);
+                                println!(
+                                    "Rebuilt corpus '{}' ({}) -> {} ({} pages, {} bytes)",
+                                    info.pack_name,
+                                    info.os_label,
+                                    info.path.display(),
+                                    info.page_count,
+                                    info.size_bytes
+                                );
+                            }
+                            Err(err) => {
+                                failures += 1;
+                                eprintln!("error: {err:#}");
+                            }
+                        }
+                    }
+                    if failures > 0 {
+                        return Err(anyhow!("failed to rebuild {failures} corpus pack(s)"));
+                    }
+                }
+            } else if let Some(pack) = pack {
+                let path = corpus.pack_path(&pack);
+                if !path.is_file() {
+                    return Err(anyhow!("corpus pack '{pack}' is not installed"));
+                }
+                let info = rebuild_corpus_pack(&path, use_mandoc)?;
+                let _ = corpus.record_installed_file(&path);
+                println!(
+                    "Rebuilt corpus '{}' ({}) -> {} ({} pages, {} bytes)",
+                    info.pack_name,
+                    info.os_label,
+                    info.path.display(),
+                    info.page_count,
+                    info.size_bytes
+                );
+            }
         }
     }
     Ok(())
@@ -265,12 +326,13 @@ fn handle_cache(action: CacheAction, cache: &LocalCache, remote_cache: &RemoteCa
             let stats = cache.stats()?;
             let rstats = remote_cache.stats()?;
             println!(
-                "Local cache:  {} ({} entries, {} bytes)\nRemote cache: {} ({} entries, {} bytes)",
+                "Local cache:  {} ({} entries, {} bytes)\nRemote cache: {} ({} raw, {} parsed, {} bytes)",
                 cache.dir().display(),
                 stats.entry_count,
                 stats.total_bytes,
                 remote_cache.dir().display(),
-                rstats.entry_count,
+                rstats.raw_count,
+                rstats.parsed_count,
                 rstats.total_bytes
             );
         }

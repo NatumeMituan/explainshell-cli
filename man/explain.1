@@ -283,6 +283,8 @@ sidecar are verified automatically.
 \fBcorpus list\fR
 List installed corpus packs with their OS label, page count, size in KB, and
 path.
+Marks packs built with an older extractor fingerprint with
+.BR [outdated] .
 When none are installed, prints the corpora directory path.
 .TP
 \fBcorpus info\fR \fIPACK\fR
@@ -294,17 +296,29 @@ Show metadata for an installed corpus pack
 .IR built_at ,
 .IR page_count ,
 .IR size_bytes ,
-.IR path ).
+.IR path ),
+including whether
+.I extractor_version
+is
+.B current
+or
+.BR outdated .
 .TP
 \fBcorpus remove\fR \fIPACK\fR
 Remove an installed corpus pack and update
 .IR manifest.json .
+.TP
+\fBcorpus rebuild\fR [\fB\-\-use-mandoc\fR] \fIPACK\fR | \fB\-\-all\fR
+Reparse installed schema v2 corpus pack(s) offline in place using the current
+extractor fingerprint (reads stored raw sources; no network access required).
+Legacy schema v1 packs lack raw sources and must be re-fetched, rebuilt, or
+reinstalled once.
 .SS explain cache
 Manage the flat JSON documentation caches.
 .TP
 \fBcache stats\fR
-Print the path, entry count, and total size in bytes for both the local cache
-and the remote cache.
+Print the path, entry count(s) (raw and parsed for remote), and total size in
+bytes for both the local cache and the remote cache.
 .TP
 \fBcache clear\fR
 Delete all cached files in both the local cache and the remote cache and report
@@ -505,13 +519,21 @@ Optional TOML configuration file (under config base directory).
 Cached parsed local man pages and
 .B \-\-help
 output (under cache base directory).
-Automatically invalidated when the source file's mtime, size, or extractor
-version changes.
+Automatically swept when
+.I local/.extractor_fingerprint
+changes, and invalidated per file when mtime or size changes.
 .TP
-.I remote/<os>/<name>.json
-Cached parsed man pages fetched from upstream servers (under cache base
-directory).
-Invalidated when the extractor version changes.
+.I remote/raw/<os>/<name>.json
+Cached raw upstream manpage sources fetched from official servers (under cache
+base directory).
+Preserved across extractor upgrades so pages can be reparsed offline.
+.TP
+.I remote/parsed/<os>/<name>.json
+Cached parsed remote man pages (under cache base directory).
+Automatically swept when
+.I remote/parsed/.extractor_fingerprint
+changes and reparsed locally from
+.IR remote/raw/ .
 .TP
 .I corpora/<pack>.db
 Installed read-only SQLite corpus packs (under data base directory).

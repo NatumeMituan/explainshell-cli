@@ -72,7 +72,7 @@ When your change affects behavior or interfaces, update the matching documentati
 | Corpus schema / cache format / build or fetch pipeline | [`docs/developer/storage-and-corpus.md`](docs/developer/storage-and-corpus.md), [`docs/user/doc-sources-and-corpus-packs.md`](docs/user/doc-sources-and-corpus-packs.md) |
 | Wrapper command or quirk rule | [`docs/developer/parsing-and-matching.md`](docs/developer/parsing-and-matching.md) |
 | Rendering layout, thresholds, or colors | [`docs/developer/rendering.md`](docs/developer/rendering.md), [`docs/user/usage.md`](docs/user/usage.md) |
-| `EXTRACTOR_VERSION`, `OUTPUT_SCHEMA_VERSION`, or `CORPUS_SCHEMA_VERSION` | [`docs/developer/extending.md`](docs/developer/extending.md), [`docs/user/json-output.md`](docs/user/json-output.md) (if output schema changed) |
+| `OUTPUT_SCHEMA_VERSION` or `CORPUS_SCHEMA_VERSION` | [`docs/developer/extending.md`](docs/developer/extending.md), [`docs/user/json-output.md`](docs/user/json-output.md) (if output schema changed) |
 
 ## PR checklist
 

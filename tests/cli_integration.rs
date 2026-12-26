@@ -59,7 +59,7 @@ fn corpus_lifecycle_and_fallback_and_os_mismatch_hint() {
         .args(["corpus", "info", "ubuntu-24.04"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("schema_version:    1"))
+        .stdout(predicate::str::contains("schema_version:    2"))
         .stdout(predicate::str::contains("Ubuntu 24.04"));
 
     // 3. Fallback to corpus for systemctl (missing locally on macOS; forced via --source corpus for Linux CI).
@@ -456,6 +456,245 @@ fn explicit_host_os_matches_default_behavior() {
         default_out.get_output().stdout,
         explicit_out.get_output().stdout
     );
+}
+
+#[test]
+fn corpus_rebuild_rebuilds_v2_pack_and_clears_outdated_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "corpus",
+            "build",
+            "tests/fixtures",
+            "--name",
+            "ubuntu-24.04",
+            "--os",
+            "Ubuntu 24.04",
+        ])
+        .assert()
+        .success();
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[outdated]").not());
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "info", "ubuntu-24.04"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(current)"));
+
+    // Mark the pack's recorded extractor_version as stale.
+    let db_path = tmp
+        .path()
+        .join("data/explainshell-cli/corpora/ubuntu-24.04.db");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE metadata SET value = '0000000000000000' WHERE key = 'extractor_version'",
+            [],
+        )
+        .unwrap();
+    }
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[outdated]"));
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "info", "ubuntu-24.04"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("outdated"));
+
+    // Rebuild offline and verify status is current and queries still work.
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "rebuild", "ubuntu-24.04"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Rebuilt corpus 'ubuntu-24.04'"));
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[outdated]").not());
+
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "--source",
+            "corpus",
+            "--format",
+            "json",
+            "systemctl --force restart nginx",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"pack\": \"ubuntu-24.04\""));
+
+    // `--all` works cleanly as well.
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "rebuild", "--all"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Rebuilt corpus 'ubuntu-24.04'"));
+}
+
+#[test]
+fn corpus_rebuild_errors_cleanly_on_legacy_v1_pack_while_reads_still_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+    let corpora_dir = tmp.path().join("data/explainshell-cli/corpora");
+    fs::create_dir_all(&corpora_dir).unwrap();
+    let db_path = corpora_dir.join("legacy.db");
+
+    // Create a legacy schema v1 database without `raw_zstd`/`source_format` and with integer extractor_version.
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE manpages (
+                 id INTEGER PRIMARY KEY,
+                 canonical TEXT NOT NULL,
+                 section INTEGER NOT NULL,
+                 summary TEXT NOT NULL,
+                 parsed_zstd BLOB NOT NULL,
+                 UNIQUE(canonical, section)
+             );
+             CREATE TABLE mappings (
+                 alias TEXT NOT NULL,
+                 section INTEGER NOT NULL,
+                 manpage_id INTEGER NOT NULL REFERENCES manpages(id) ON DELETE CASCADE,
+                 priority INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY(alias, section, manpage_id)
+             );",
+        )
+        .unwrap();
+
+        let legacy_doc = serde_json::json!({
+            "name": "mycmd",
+            "section": 1,
+            "aliases": [],
+            "summary": "legacy sample command",
+            "synopsis": null,
+            "options": [{
+                "short": ["-v"],
+                "long": [],
+                "arg_name": null,
+                "arg_cardinality": "none",
+                "summary": "verbose output",
+                "description": "verbose output"
+            }],
+            "subcommands": [],
+            "provenance": {
+                "kind": "corpus",
+                "pack": "legacy",
+                "page": "mycmd",
+                "section": 1,
+                "os_label": "Legacy OS"
+            },
+            "extractor_version": 1
+        });
+        let blob =
+            zstd::encode_all(serde_json::to_vec(&legacy_doc).unwrap().as_slice(), 3).unwrap();
+        conn.execute(
+            "INSERT INTO manpages (canonical, section, summary, parsed_zstd) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params!["mycmd", 1u8, "legacy sample command", blob],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO mappings (alias, section, manpage_id, priority) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params!["mycmd", 1u8, id, 100i64],
+        )
+        .unwrap();
+        for (k, v) in [
+            ("schema_version", "1"),
+            ("pack_name", "legacy"),
+            ("os_label", "Legacy OS"),
+            ("built_at", "2026-01-01T00:00:00Z"),
+            ("extractor_version", "1"),
+            ("page_count", "1"),
+            ("source_description", "legacy"),
+        ] {
+            conn.execute(
+                "INSERT INTO metadata (key, value) VALUES (?1, ?2)",
+                rusqlite::params![k, v],
+            )
+            .unwrap();
+        }
+    }
+
+    // Legacy v1 packs remain readable at query time.
+    let assert = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "--source", "corpus", "--corpus", "legacy", "--format", "json", "mycmd -v",
+        ])
+        .assert()
+        .success();
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert!(json["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["text"] == "-v" && s["summary"] == "verbose output"));
+
+    // Listed as outdated.
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[outdated]"));
+
+    // Rebuild fails cleanly with upgrade guidance.
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["corpus", "rebuild", "legacy"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("schema v1"))
+        .stderr(predicate::str::contains("corpus fetch"));
 }
 
 #[test]

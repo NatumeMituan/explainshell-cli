@@ -96,13 +96,16 @@ explain corpus install ubuntu-24.04 --from https://example.com/ubuntu-24.04.db.z
 
 For **local file** installs, if a companion `<file>.sha256` sidecar exists next to the file, `explain` verifies the checksum before installing. (HTTP(S) URL installs do not fetch or verify `.sha256` sidecars.)
 
-### List, inspect, and remove packs
+### List, inspect, rebuild, and remove packs
 
 ```sh
 explain corpus list
 explain corpus info ubuntu-24.04
+explain corpus rebuild ubuntu-24.04   # or --all (offline, schema v2 packs)
 explain corpus remove ubuntu-24.04
 ```
+
+`corpus list` and `corpus info` compare each pack's recorded `extractor_version` fingerprint against the current binary and mark older packs as `[outdated]`. Schema v2 packs store compressed raw sources alongside parsed docs, so `explain corpus rebuild` reparses them offline in place with no re-download or original tarball required. Legacy schema v1 packs remain readable at query time, and must be re-fetched, rebuilt with `corpus build`, or reinstalled once to upgrade to schema v2.
 
 To control which pack wins when multiple packs are installed and `--corpus` is omitted, set `corpus_order` in [`config.toml`](configuration.md):
 

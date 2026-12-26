@@ -20,7 +20,7 @@ use regex::Regex;
 use xz2::read::XzDecoder;
 
 use crate::model::{
-    ArgCardinality, OptionSpec, ParsedDoc, SourceProvenance, SubcommandSpec, EXTRACTOR_VERSION,
+    ArgCardinality, OptionSpec, ParsedDoc, SourceProvenance, SubcommandSpec, EXTRACTOR_FINGERPRINT,
 };
 
 const MAX_SO_DEPTH: usize = 4;
@@ -280,7 +280,7 @@ pub fn parse_rendered_manpage(
         options,
         subcommands,
         provenance,
-        extractor_version: EXTRACTOR_VERSION,
+        extractor_version: EXTRACTOR_FINGERPRINT.to_string(),
     }
 }
 

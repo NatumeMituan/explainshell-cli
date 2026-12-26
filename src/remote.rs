@@ -7,8 +7,8 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use ureq::{Agent, ResponseExt};
 
 use crate::extractor::{detect_so_redirect, extract_manpage_from_source, parse_rendered_manpage};
-use crate::model::{ParsedDoc, SourceProvenance, EXTRACTOR_VERSION};
-use crate::storage::corpus::{build_corpus_from_docs, PackInfo};
+use crate::model::{ParsedDoc, RawSourceFormat, SourceProvenance, EXTRACTOR_FINGERPRINT};
+use crate::storage::corpus::{build_corpus_from_pages, CorpusPageInput, PackInfo};
 
 const UBUNTU_BASE: &str = "https://manpages.ubuntu.com/manpages.gz/noble";
 const ARCH_BASE: &str = "https://man.archlinux.org/man";
@@ -261,63 +261,164 @@ impl TargetOs {
     }
 }
 
+const STAMP_FILE: &str = ".extractor_fingerprint";
+
+/// Cached raw upstream manpage source kept across extractor upgrades so
+/// `remote/parsed/` can be swept and reparsed offline without re-fetching.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct RemoteCacheEnvelope {
-    extractor_version: u16,
-    fetched_at_unix_secs: u64,
+pub struct RemoteRawEntry {
+    pub source_format: RawSourceFormat,
+    pub raw_source: String,
+    pub section: u8,
+    pub url: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    pub fetched_at_unix_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RemoteParsedEnvelope {
+    extractor_version: String,
     doc: ParsedDoc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteCacheStats {
-    pub entry_count: usize,
+    pub raw_count: usize,
+    pub parsed_count: usize,
     pub total_bytes: u64,
 }
 
 #[derive(Debug, Clone)]
 pub struct RemoteCache {
     dir: PathBuf,
+    checked: Arc<AtomicBool>,
 }
 
 impl RemoteCache {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            checked: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
-    fn entry_path(&self, os: TargetOs, name: &str) -> PathBuf {
-        let safe_name = sanitize_cache_name(name);
-        self.dir.join(os.id()).join(format!("{safe_name}.json"))
+    fn raw_dir(&self) -> PathBuf {
+        self.dir.join("raw")
     }
 
-    pub fn get(&self, os: TargetOs, name: &str) -> Option<ParsedDoc> {
-        let path = self.entry_path(os, name);
+    fn parsed_dir(&self) -> PathBuf {
+        self.dir.join("parsed")
+    }
+
+    fn stamp_path(&self) -> PathBuf {
+        self.parsed_dir().join(STAMP_FILE)
+    }
+
+    fn raw_entry_path(&self, os: TargetOs, name: &str) -> PathBuf {
+        let safe_name = sanitize_cache_name(name);
+        self.raw_dir()
+            .join(os.id())
+            .join(format!("{safe_name}.json"))
+    }
+
+    fn parsed_entry_path(&self, os: TargetOs, name: &str) -> PathBuf {
+        let safe_name = sanitize_cache_name(name);
+        self.parsed_dir()
+            .join(os.id())
+            .join(format!("{safe_name}.json"))
+    }
+
+    fn write_stamp(&self) {
+        let parsed_dir = self.parsed_dir();
+        if fs::create_dir_all(&parsed_dir).is_err() {
+            return;
+        }
+        let stamp_path = self.stamp_path();
+        let tmp_path = parsed_dir.join(format!("{STAMP_FILE}.tmp.{}", std::process::id()));
+        if fs::write(&tmp_path, EXTRACTOR_FINGERPRINT).is_ok() {
+            let _ = fs::rename(&tmp_path, &stamp_path);
+        }
+    }
+
+    fn ensure_parsed_fresh(&self) {
+        if self.checked.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if !self.dir.exists() {
+            return;
+        }
+        if fs::read_to_string(self.stamp_path())
+            .map(|s| s.trim() == EXTRACTOR_FINGERPRINT)
+            .unwrap_or(false)
+        {
+            return;
+        }
+
+        let parsed_dir = self.parsed_dir();
+        let had_parsed_dir = parsed_dir.exists();
+        if had_parsed_dir {
+            sweep_os_subdirs(&parsed_dir);
+        }
+
+        // Sweep any legacy `remote/<os>/*.json` layout directly under `self.dir`.
+        let mut swept_legacy = false;
+        if let Ok(entries) = fs::read_dir(&self.dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if name == "raw" || name == "parsed" {
+                    continue;
+                }
+                if let Ok(sub_entries) = fs::read_dir(&path) {
+                    for sub in sub_entries.flatten() {
+                        let sub_path = sub.path();
+                        if sub_path.is_file() && fs::remove_file(&sub_path).is_ok() {
+                            swept_legacy = true;
+                        }
+                    }
+                }
+                let _ = fs::remove_dir(&path);
+            }
+        }
+
+        if had_parsed_dir || swept_legacy {
+            self.write_stamp();
+        }
+    }
+
+    pub fn get_parsed(&self, os: TargetOs, name: &str) -> Option<ParsedDoc> {
+        self.ensure_parsed_fresh();
+        let path = self.parsed_entry_path(os, name);
         let bytes = fs::read(path).ok()?;
-        let env: RemoteCacheEnvelope = serde_json::from_slice(&bytes).ok()?;
-        if env.extractor_version != EXTRACTOR_VERSION {
+        let env: RemoteParsedEnvelope = serde_json::from_slice(&bytes).ok()?;
+        if env.extractor_version != EXTRACTOR_FINGERPRINT {
             return None;
         }
         Some(env.doc)
     }
 
-    pub fn put(&self, os: TargetOs, name: &str, doc: &ParsedDoc) -> Result<()> {
-        let os_dir = self.dir.join(os.id());
+    pub fn put_parsed(&self, os: TargetOs, name: &str, doc: &ParsedDoc) -> Result<()> {
+        self.ensure_parsed_fresh();
+        let os_dir = self.parsed_dir().join(os.id());
         fs::create_dir_all(&os_dir)
             .with_context(|| format!("failed to create remote cache dir {}", os_dir.display()))?;
-        let fetched_at_unix_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let env = RemoteCacheEnvelope {
-            extractor_version: EXTRACTOR_VERSION,
-            fetched_at_unix_secs,
+        if !self.stamp_path().exists() {
+            self.write_stamp();
+        }
+        let env = RemoteParsedEnvelope {
+            extractor_version: EXTRACTOR_FINGERPRINT.to_string(),
             doc: doc.clone(),
         };
         let payload = serde_json::to_vec(&env).context("failed to serialize remote cache entry")?;
-        let final_path = self.entry_path(os, name);
+        let final_path = self.parsed_entry_path(os, name);
         let safe_name = sanitize_cache_name(name);
         let tmp_path = os_dir.join(format!("{safe_name}.json.tmp.{}", std::process::id()));
         fs::write(&tmp_path, payload)?;
@@ -325,18 +426,58 @@ impl RemoteCache {
         Ok(())
     }
 
+    pub fn get_raw(&self, os: TargetOs, name: &str) -> Option<RemoteRawEntry> {
+        let path = self.raw_entry_path(os, name);
+        let bytes = fs::read(path).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn put_raw(&self, os: TargetOs, name: &str, entry: &RemoteRawEntry) -> Result<()> {
+        let os_dir = self.raw_dir().join(os.id());
+        fs::create_dir_all(&os_dir).with_context(|| {
+            format!("failed to create remote raw cache dir {}", os_dir.display())
+        })?;
+        let payload =
+            serde_json::to_vec(entry).context("failed to serialize remote raw cache entry")?;
+        let final_path = self.raw_entry_path(os, name);
+        let safe_name = sanitize_cache_name(name);
+        let tmp_path = os_dir.join(format!("{safe_name}.json.tmp.{}", std::process::id()));
+        fs::write(&tmp_path, payload)?;
+        fs::rename(&tmp_path, &final_path)?;
+        Ok(())
+    }
+
+    /// Returns the parsed remote doc, reparsing locally from `remote/raw/` if
+    /// `remote/parsed/` missed (for example, after an extractor upgrade).
+    pub fn get(&self, os: TargetOs, name: &str) -> Option<ParsedDoc> {
+        if let Some(doc) = self.get_parsed(os, name) {
+            return Some(doc);
+        }
+        let raw = self.get_raw(os, name)?;
+        let doc = parse_raw_entry(os, name, &raw);
+        let _ = self.put_parsed(os, name, &doc);
+        Some(doc)
+    }
+
     pub fn stats(&self) -> Result<RemoteCacheStats> {
         if !self.dir.exists() {
             return Ok(RemoteCacheStats {
-                entry_count: 0,
+                raw_count: 0,
+                parsed_count: 0,
                 total_bytes: 0,
             });
         }
-        let mut entry_count = 0usize;
-        let mut total_bytes = 0u64;
+        let (raw_count, raw_bytes) = count_os_subdir_json(&self.raw_dir());
+        let (mut parsed_count, mut parsed_bytes) = count_os_subdir_json(&self.parsed_dir());
+
+        // Include any un-swept legacy `remote/<os>/*.json` files in stats.
         for os_entry in fs::read_dir(&self.dir)? {
             let os_path = os_entry?.path();
             if !os_path.is_dir() {
+                continue;
+            }
+            let dir_name = os_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if dir_name == "raw" || dir_name == "parsed" {
                 continue;
             }
             for entry in fs::read_dir(os_path)? {
@@ -344,15 +485,16 @@ impl RemoteCache {
                 let path = entry.path();
                 if path.extension().and_then(|e| e.to_str()) == Some("json") {
                     if let Ok(meta) = entry.metadata() {
-                        entry_count += 1;
-                        total_bytes += meta.len();
+                        parsed_count += 1;
+                        parsed_bytes += meta.len();
                     }
                 }
             }
         }
         Ok(RemoteCacheStats {
-            entry_count,
-            total_bytes,
+            raw_count,
+            parsed_count,
+            total_bytes: raw_bytes + parsed_bytes,
         })
     }
 
@@ -361,9 +503,19 @@ impl RemoteCache {
             return Ok(0);
         }
         let mut removed = 0usize;
+        removed += clear_os_subdirs(&self.raw_dir());
+        removed += clear_os_subdirs(&self.parsed_dir());
+        let stamp_path = self.stamp_path();
+        if stamp_path.is_file() {
+            let _ = fs::remove_file(&stamp_path);
+        }
         for os_entry in fs::read_dir(&self.dir)? {
             let os_path = os_entry?.path();
             if !os_path.is_dir() {
+                continue;
+            }
+            let dir_name = os_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if dir_name == "raw" || dir_name == "parsed" {
                 continue;
             }
             for entry in fs::read_dir(&os_path)? {
@@ -373,9 +525,106 @@ impl RemoteCache {
                     removed += 1;
                 }
             }
+            let _ = fs::remove_dir(&os_path);
         }
+        self.checked.store(false, Ordering::Release);
         Ok(removed)
     }
+}
+
+fn sweep_os_subdirs(base: &Path) {
+    if let Ok(os_entries) = fs::read_dir(base) {
+        for os_entry in os_entries.flatten() {
+            let os_path = os_entry.path();
+            if !os_path.is_dir() {
+                continue;
+            }
+            if let Ok(entries) = fs::read_dir(&os_path) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        let _ = fs::remove_file(&path);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn count_os_subdir_json(base: &Path) -> (usize, u64) {
+    if !base.exists() {
+        return (0, 0);
+    }
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    if let Ok(os_entries) = fs::read_dir(base) {
+        for os_entry in os_entries.flatten() {
+            let os_path = os_entry.path();
+            if !os_path.is_dir() {
+                continue;
+            }
+            if let Ok(entries) = fs::read_dir(os_path) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                        if let Ok(meta) = entry.metadata() {
+                            count += 1;
+                            bytes += meta.len();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (count, bytes)
+}
+
+fn clear_os_subdirs(base: &Path) -> usize {
+    if !base.exists() {
+        return 0;
+    }
+    let mut removed = 0usize;
+    if let Ok(os_entries) = fs::read_dir(base) {
+        for os_entry in os_entries.flatten() {
+            let os_path = os_entry.path();
+            if !os_path.is_dir() {
+                continue;
+            }
+            if let Ok(entries) = fs::read_dir(os_path) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() && fs::remove_file(&path).is_ok() {
+                        removed += 1;
+                    }
+                }
+            }
+        }
+    }
+    removed
+}
+
+/// Parses a cached or freshly fetched `RemoteRawEntry` into a normalized `ParsedDoc`.
+pub fn parse_raw_entry(os: TargetOs, name: &str, entry: &RemoteRawEntry) -> ParsedDoc {
+    let prov = SourceProvenance::RemoteMan {
+        os: os.id().to_string(),
+        page: name.to_string(),
+        section: entry.section,
+        url: entry.url.clone(),
+    };
+    let mut doc = match entry.source_format {
+        RawSourceFormat::Roff => {
+            extract_manpage_from_source(&entry.raw_source, name, Some(entry.section), prov, true)
+        }
+        RawSourceFormat::RenderedText => {
+            parse_rendered_manpage(&entry.raw_source, name, Some(entry.section), prov)
+        }
+    };
+    for alias in &entry.aliases {
+        if alias != &doc.name && !doc.aliases.iter().any(|a| a == alias) {
+            doc.aliases.push(alias.clone());
+        }
+    }
+    doc
 }
 
 fn sanitize_cache_name(name: &str) -> String {
@@ -423,24 +672,44 @@ fn is_valid_man_query(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'))
 }
 
+/// Fetches and parses a single manpage from the official upstream server for `os`,
+/// returning both the raw source entry and the parsed document.
+pub fn fetch_manpage_with_raw(os: TargetOs, name: &str) -> Option<(RemoteRawEntry, ParsedDoc)> {
+    let raw = fetch_manpage_raw(os, name, DEFAULT_SECTIONS)?;
+    let doc = parse_raw_entry(os, name, &raw);
+    Some((raw, doc))
+}
+
 /// Fetches and parses a single manpage from the official upstream server for `os`.
 pub fn fetch_manpage(os: TargetOs, name: &str) -> Option<ParsedDoc> {
     fetch_manpage_sections(os, name, DEFAULT_SECTIONS)
 }
 
 pub fn fetch_manpage_sections(os: TargetOs, name: &str, sections: &[u8]) -> Option<ParsedDoc> {
+    let raw = fetch_manpage_raw(os, name, sections)?;
+    Some(parse_raw_entry(os, name, &raw))
+}
+
+pub fn fetch_manpage_raw(os: TargetOs, name: &str, sections: &[u8]) -> Option<RemoteRawEntry> {
     if !is_valid_man_query(name) {
         return None;
     }
     match os {
-        TargetOs::Ubuntu => fetch_ubuntu(name, sections, 0),
-        TargetOs::Arch => fetch_arch(name, sections),
-        TargetOs::Freebsd => fetch_freebsd_cgi(os, name, sections, None),
-        TargetOs::Macos => fetch_freebsd_cgi(os, name, sections, Some(MACOS_MANPATH)),
+        TargetOs::Ubuntu => fetch_ubuntu_raw(name, sections, 0),
+        TargetOs::Arch => fetch_arch_raw(name, sections),
+        TargetOs::Freebsd => fetch_freebsd_cgi_raw(name, sections, None),
+        TargetOs::Macos => fetch_freebsd_cgi_raw(name, sections, Some(MACOS_MANPATH)),
     }
 }
 
-fn fetch_ubuntu(name: &str, sections: &[u8], so_depth: u8) -> Option<ParsedDoc> {
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn fetch_ubuntu_raw(name: &str, sections: &[u8], so_depth: u8) -> Option<RemoteRawEntry> {
     for &sec in sections {
         let url = format!("{UBUNTU_BASE}/man{sec}/{name}.{sec}.gz");
         let Some((bytes, _)) = fetch_bytes(&url) else {
@@ -454,55 +723,46 @@ fn fetch_ubuntu(name: &str, sections: &[u8], so_depth: u8) -> Option<ParsedDoc> 
         if let Some(target_rel) = detect_so_redirect(&source) {
             if so_depth < 2 {
                 if let Some((target_name, target_sec)) = parse_so_target(&target_rel, sec) {
-                    if let Some(mut doc) = fetch_ubuntu(&target_name, &[target_sec], so_depth + 1) {
-                        if !doc.aliases.iter().any(|a| a == name) && doc.name != name {
-                            doc.aliases.push(name.to_string());
+                    if let Some(mut entry) =
+                        fetch_ubuntu_raw(&target_name, &[target_sec], so_depth + 1)
+                    {
+                        if !entry.aliases.iter().any(|a| a == name) {
+                            entry.aliases.push(name.to_string());
                         }
-                        return Some(doc);
+                        return Some(entry);
                     }
                 }
             }
             continue;
         }
-        let prov = SourceProvenance::RemoteMan {
-            os: TargetOs::Ubuntu.id().to_string(),
-            page: name.to_string(),
+        return Some(RemoteRawEntry {
+            source_format: RawSourceFormat::Roff,
+            raw_source: source,
             section: sec,
             url,
-        };
-        return Some(extract_manpage_from_source(
-            &source,
-            name,
-            Some(sec),
-            prov,
-            true,
-        ));
+            aliases: Vec::new(),
+            fetched_at_unix_secs: now_unix_secs(),
+        });
     }
     None
 }
 
-fn fetch_arch(name: &str, sections: &[u8]) -> Option<ParsedDoc> {
+fn fetch_arch_raw(name: &str, sections: &[u8]) -> Option<RemoteRawEntry> {
     // First try auto-section endpoint (single request; follows 302 redirect).
     let auto_url = format!("{ARCH_BASE}/{name}.raw");
     if let Some((bytes, final_url)) = fetch_bytes(&auto_url) {
         let section = parse_arch_section_from_url(&final_url);
         if section.is_none_or(|s| sections.contains(&s)) {
-            let source = String::from_utf8_lossy(&bytes);
+            let source = String::from_utf8_lossy(&bytes).into_owned();
             if source.trim().starts_with('.') || source.contains(".TH") || source.contains(".Dd") {
-                let sec = section.unwrap_or(1);
-                let prov = SourceProvenance::RemoteMan {
-                    os: TargetOs::Arch.id().to_string(),
-                    page: name.to_string(),
-                    section: sec,
+                return Some(RemoteRawEntry {
+                    source_format: RawSourceFormat::Roff,
+                    raw_source: source,
+                    section: section.unwrap_or(1),
                     url: final_url,
-                };
-                return Some(extract_manpage_from_source(
-                    &source,
-                    name,
-                    Some(sec),
-                    prov,
-                    true,
-                ));
+                    aliases: Vec::new(),
+                    fetched_at_unix_secs: now_unix_secs(),
+                });
             }
         }
     }
@@ -513,33 +773,27 @@ fn fetch_arch(name: &str, sections: &[u8]) -> Option<ParsedDoc> {
         let Some((bytes, final_url)) = fetch_bytes(&url) else {
             continue;
         };
-        let source = String::from_utf8_lossy(&bytes);
+        let source = String::from_utf8_lossy(&bytes).into_owned();
         if !source.trim().starts_with('.') && !source.contains(".TH") && !source.contains(".Dd") {
             continue;
         }
-        let prov = SourceProvenance::RemoteMan {
-            os: TargetOs::Arch.id().to_string(),
-            page: name.to_string(),
+        return Some(RemoteRawEntry {
+            source_format: RawSourceFormat::Roff,
+            raw_source: source,
             section: sec,
             url: final_url,
-        };
-        return Some(extract_manpage_from_source(
-            &source,
-            name,
-            Some(sec),
-            prov,
-            true,
-        ));
+            aliases: Vec::new(),
+            fetched_at_unix_secs: now_unix_secs(),
+        });
     }
     None
 }
 
-fn fetch_freebsd_cgi(
-    os: TargetOs,
+fn fetch_freebsd_cgi_raw(
     name: &str,
     sections: &[u8],
     manpath: Option<&str>,
-) -> Option<ParsedDoc> {
+) -> Option<RemoteRawEntry> {
     for &sec in sections {
         let url = match manpath {
             Some(mp) => {
@@ -550,7 +804,7 @@ fn fetch_freebsd_cgi(
         let Some((bytes, _)) = fetch_bytes(&url) else {
             continue;
         };
-        let text = String::from_utf8_lossy(&bytes);
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         if text.trim().is_empty()
             || text.contains("Sorry, no results found")
             || text.contains("<html>")
@@ -558,13 +812,14 @@ fn fetch_freebsd_cgi(
         {
             continue;
         }
-        let prov = SourceProvenance::RemoteMan {
-            os: os.id().to_string(),
-            page: name.to_string(),
+        return Some(RemoteRawEntry {
+            source_format: RawSourceFormat::RenderedText,
+            raw_source: text,
             section: sec,
             url,
-        };
-        return Some(parse_rendered_manpage(&text, name, Some(sec), prov));
+            aliases: Vec::new(),
+            fetched_at_unix_secs: now_unix_secs(),
+        });
     }
     None
 }
@@ -658,10 +913,11 @@ pub fn fetch_corpus_pack(
         .build()
         .context("failed to build fetch thread pool")?;
 
-    let docs: Vec<ParsedDoc> = pool.install(|| {
+    let pages: Vec<CorpusPageInput> = pool.install(|| {
         jobs.into_par_iter()
             .filter_map(|(name, secs)| {
-                let res = fetch_manpage_sections(os, &name, &secs).map(|mut doc| {
+                let res = fetch_manpage_raw(os, &name, &secs).map(|raw| {
+                    let mut doc = parse_raw_entry(os, &name, &raw);
                     let sec = doc.section.unwrap_or(1);
                     doc.provenance = SourceProvenance::Corpus {
                         pack: pack_name.to_string(),
@@ -669,7 +925,11 @@ pub fn fetch_corpus_pack(
                         section: sec,
                         os_label: os.label().to_string(),
                     };
-                    doc
+                    CorpusPageInput {
+                        doc,
+                        raw_source: raw.raw_source,
+                        source_format: raw.source_format,
+                    }
                 });
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(25) || n == total {
@@ -681,7 +941,7 @@ pub fn fetch_corpus_pack(
     });
     eprintln!();
 
-    if docs.is_empty() {
+    if pages.is_empty() {
         return Err(anyhow!(
             "no manpages could be fetched from {} (check network connectivity)",
             os.label()
@@ -693,13 +953,12 @@ pub fn fetch_corpus_pack(
         os.id(),
         if all { "all" } else { "core" }
     );
-    build_corpus_from_docs(docs, pack_name, os.label(), &source_desc, out_path)
+    build_corpus_from_pages(pages, pack_name, os.label(), &source_desc, out_path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::SourceProvenance;
 
     #[test]
     fn parses_target_os_aliases() {
@@ -746,28 +1005,24 @@ mod tests {
     }
 
     #[test]
-    fn remote_cache_roundtrip_stats_and_clear() {
+    fn remote_cache_raw_and_parsed_roundtrip_sweep_and_offline_reparse() {
         let tmp = tempfile::tempdir().unwrap();
         let cache = RemoteCache::new(tmp.path().to_path_buf());
-        let doc = ParsedDoc {
-            name: "systemctl".into(),
-            section: Some(1),
+        let raw = RemoteRawEntry {
+            source_format: RawSourceFormat::Roff,
+            raw_source: ".TH SYSTEMCTL 1\n.SH NAME\nsystemctl \\- control systemd\n.SH OPTIONS\n.TP\n\\fB\\-\\-force\\fR\nforce operation\n".into(),
+            section: 1,
+            url: "https://example.com/systemctl.1.gz".into(),
             aliases: vec![],
-            summary: "control systemd".into(),
-            synopsis: None,
-            options: vec![],
-            subcommands: vec![],
-            provenance: SourceProvenance::RemoteMan {
-                os: "ubuntu".into(),
-                page: "systemctl".into(),
-                section: 1,
-                url: "https://example.com/systemctl.1.gz".into(),
-            },
-            extractor_version: EXTRACTOR_VERSION,
+            fetched_at_unix_secs: 100,
         };
+        let doc = parse_raw_entry(TargetOs::Ubuntu, "systemctl", &raw);
 
         assert!(cache.get(TargetOs::Ubuntu, "systemctl").is_none());
-        cache.put(TargetOs::Ubuntu, "systemctl", &doc).unwrap();
+        cache.put_raw(TargetOs::Ubuntu, "systemctl", &raw).unwrap();
+        cache
+            .put_parsed(TargetOs::Ubuntu, "systemctl", &doc)
+            .unwrap();
         assert_eq!(
             cache.get(TargetOs::Ubuntu, "systemctl").as_ref(),
             Some(&doc)
@@ -775,9 +1030,42 @@ mod tests {
         assert!(cache.get(TargetOs::Arch, "systemctl").is_none());
 
         let stats = cache.stats().unwrap();
-        assert_eq!(stats.entry_count, 1);
+        assert_eq!(stats.raw_count, 1);
+        assert_eq!(stats.parsed_count, 1);
         assert!(stats.total_bytes > 0);
-        assert_eq!(cache.clear().unwrap(), 1);
-        assert_eq!(cache.stats().unwrap().entry_count, 0);
+
+        // Simulate an extractor upgrade: stale stamp + legacy `remote/ubuntu/old.json`.
+        let stale_parsed = tmp.path().join("parsed/ubuntu/other.json");
+        fs::write(&stale_parsed, b"{}").unwrap();
+        let legacy_dir = tmp.path().join("ubuntu");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        let legacy_file = legacy_dir.join("old.json");
+        fs::write(&legacy_file, b"{}").unwrap();
+        fs::write(
+            tmp.path().join("parsed").join(STAMP_FILE),
+            "stale00000000000",
+        )
+        .unwrap();
+
+        let upgraded = RemoteCache::new(tmp.path().to_path_buf());
+        let reparsed = upgraded
+            .get(TargetOs::Ubuntu, "systemctl")
+            .expect("should reparse offline from remote/raw/");
+        assert_eq!(reparsed.name, "systemctl");
+        assert!(reparsed.find_long_option("--force").is_some());
+        assert!(!stale_parsed.exists(), "stale parsed file should be swept");
+        assert!(!legacy_file.exists(), "legacy remote file should be swept");
+        assert!(tmp.path().join("raw/ubuntu/systemctl.json").exists());
+        assert!(tmp.path().join("parsed/ubuntu/systemctl.json").exists());
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("parsed").join(STAMP_FILE)).unwrap(),
+            EXTRACTOR_FINGERPRINT
+        );
+
+        let cleared = upgraded.clear().unwrap();
+        assert_eq!(cleared, 2);
+        let stats_after = upgraded.stats().unwrap();
+        assert_eq!(stats_after.raw_count, 0);
+        assert_eq!(stats_after.parsed_count, 0);
     }
 }
