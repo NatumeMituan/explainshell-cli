@@ -1,3 +1,8 @@
+//! Line-oriented `plain` renderer suited for pipes, CI logs, and narrow terminals.
+//!
+//! Collapses grouped flag + argument spans and appends `hint:` diagnostics.
+//! Key entry point: `render_plain`. See `docs/developer/rendering.md`.
+
 use owo_colors::OwoColorize;
 use unicode_width::UnicodeWidthStr;
 

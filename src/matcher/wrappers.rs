@@ -1,4 +1,7 @@
-/// Compound wrapper command unwrapping registry (DESIGN.md Section 6.2).
+//! Compound wrapper command unwrapping registry (`env`, `sudo`, `doas`, `timeout`, `xargs`, etc.).
+//!
+//! Key type: `WrapperKind` with `from_command_name`, `flag_takes_arg`, and `leading_positionals`.
+//! See `docs/developer/parsing-and-matching.md`.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WrapperKind {

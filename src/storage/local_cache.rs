@@ -1,3 +1,8 @@
+//! Atomic flat JSON cache for parsed local `man` pages and `--help` output.
+//!
+//! Entries are keyed by SHA-256 and validated against `(mtime_unix_ns, size_bytes)` and
+//! `EXTRACTOR_VERSION`. See `docs/developer/storage-and-corpus.md`.
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;

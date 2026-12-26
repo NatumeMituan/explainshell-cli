@@ -1,3 +1,9 @@
+//! Upstream OS manpage fetchers (`ubuntu`, `arch`, `freebsd`, `macos`), the flat JSON
+//! `RemoteCache`, and `fetch_corpus_pack` for building local SQLite packs directly from upstream.
+//!
+//! Key types: `TargetOs`, `RemoteCache`, `RemoteCacheStats`, and `CORE_COMMANDS`.
+//! See `docs/developer/resolution-and-extraction.md` and `docs/developer/storage-and-corpus.md`.
+
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -23,7 +29,7 @@ const MACOS_MANPATH: &str = "macOS+27.3.1";
 
 const DEFAULT_SECTIONS: &[u8] = &[1, 8, 6, 5];
 
-/// Curated `--core` list of common cross-OS, Linux, GNU, and DevOps utilities
+/// Curated core list of common cross-OS, Linux, GNU, and DevOps utilities
 /// fetched by `explain corpus fetch <os>`.
 pub const CORE_COMMANDS: &[&str] = &[
     // Coreutils & file/text manipulation
@@ -601,7 +607,7 @@ pub fn parse_ubuntu_index_names(html: &str, section: u8) -> Vec<String> {
     names
 }
 
-/// Fetches a curated `--core` set (or full Ubuntu index with `all = true`) directly
+/// Fetches a curated core set (or full Ubuntu index with `all = true`) directly
 /// from upstream manpage servers and builds a local read-only SQLite corpus pack.
 pub fn fetch_corpus_pack(
     os: TargetOs,

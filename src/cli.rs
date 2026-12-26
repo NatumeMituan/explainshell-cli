@@ -1,3 +1,9 @@
+//! Command-line definitions (`clap`), optional `config.toml` loading (`AppConfig`),
+//! and platform/XDG path discovery (`AppPaths`).
+//!
+//! Global options use `global = true` and `Cli::args` uses `trailing_var_arg = true`, so users
+//! must place global flags before the command string. See `docs/developer/storage-and-corpus.md`.
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -160,7 +166,7 @@ pub enum CorpusAction {
     Fetch {
         /// Target OS (ubuntu, arch, freebsd, macos)
         os: String,
-        /// Fetch the full section index instead of the curated --core command set (ubuntu only)
+        /// Fetch the full section index instead of the curated core command set (ubuntu only)
         #[arg(long)]
         all: bool,
         /// Comma-separated manpage sections to fetch (default: 1,8,6,5)
@@ -169,7 +175,7 @@ pub enum CorpusAction {
         /// Corpus pack identifier (defaults to the OS id, e.g. ubuntu)
         #[arg(long)]
         name: Option<String>,
-        /// Output .db path (defaults to XDG data corpora dir/<name>.db)
+        /// Output .db path (defaults to NAME.db in the XDG data corpora dir)
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -183,7 +189,7 @@ pub enum CorpusAction {
         /// Human-readable OS label recorded in metadata
         #[arg(long, default_value = "Linux")]
         os: String,
-        /// Output .db path (defaults to XDG data corpora dir/<name>.db)
+        /// Output .db path (defaults to NAME.db in the XDG data corpora dir)
         #[arg(long)]
         out: Option<PathBuf>,
         /// Use `mandoc` when available during extraction (slower than pure-Rust roff)

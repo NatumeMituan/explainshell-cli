@@ -1,3 +1,10 @@
+//! Core serializable data model shared across parsing, matching, extraction, storage, and rendering.
+//!
+//! Key types: `ByteSpan`, `SourceProvenance`, `OptionSpec`, `SubcommandSpec`, `ParsedDoc`,
+//! `SpanKind`, `ExplainedSpan`, `Hint`, and `Explanation` (`schema_version: 1`).
+//! Also holds `EXTRACTOR_VERSION`, `OUTPUT_SCHEMA_VERSION`, and `CORPUS_SCHEMA_VERSION`.
+//! See `docs/developer/architecture.md` and `docs/user/json-output.md`.
+
 use serde::{Deserialize, Serialize};
 
 /// Current version of the extractor output schema.

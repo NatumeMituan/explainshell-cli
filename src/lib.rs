@@ -1,3 +1,12 @@
+//! Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance.
+//!
+//! Pipeline: [`parser`] validates POSIX/Bash syntax with `brush-parser`, [`matcher`] walks
+//! segments (unwrapping wrappers and applying command quirks), [`resolver`] fetches normalized
+//! documentation from [`builtins`], [`extractor`], [`storage`], and [`remote`], and [`render`]
+//! formats the resulting [`model::Explanation`] as a Unicode diagram, plain text, or JSON.
+//!
+//! See `docs/developer/architecture.md` for the full overview and crate layout.
+
 pub mod builtins;
 pub mod cli;
 pub mod extractor;

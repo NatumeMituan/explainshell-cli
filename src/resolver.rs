@@ -1,3 +1,10 @@
+//! OS-aware documentation lookup cascade combining embedded builtins, local `man` pages,
+//! sandboxed `--help` probing, flat JSON caches, read-only SQLite corpus packs, and remote fetches.
+//!
+//! Key types and helpers: `SourceMode`, `ResolveContext`, `Resolver`, `locate_local_manpage`,
+//! and `detect_os_label`. Also emits `os_mismatch`, `try_target_os`, and `offline_mode` hints.
+//! See `docs/developer/resolution-and-extraction.md`.
+
 #[cfg(target_os = "linux")]
 use std::fs;
 use std::path::PathBuf;

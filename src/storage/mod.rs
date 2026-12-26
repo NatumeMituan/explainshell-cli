@@ -1,3 +1,8 @@
+//! Persistent storage helpers: flat JSON local cache (`local_cache`), read-only SQLite corpus
+//! packs (`corpus`), and shared SHA-256 hex digest computation.
+//!
+//! See `docs/developer/storage-and-corpus.md`.
+
 pub mod corpus;
 pub mod local_cache;
 

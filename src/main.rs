@@ -1,3 +1,9 @@
+//! Binary entry point for `explain`: parses CLI options, loads optional `config.toml`,
+//! dispatches `corpus`/`cache`/`completions` subcommands, and runs the explain pipeline.
+//!
+//! Exit codes: `0` success (including `[unmatched]` spans), `1` runtime error, `2` shell syntax
+//! error (or clap usage error). See `docs/developer/architecture.md`.
+
 use std::io::{self, Read};
 use std::process::ExitCode;
 

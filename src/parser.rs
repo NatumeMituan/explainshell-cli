@@ -1,3 +1,9 @@
+//! Shell tokenization, POSIX/Bash grammar validation (`brush-parser`), segment grouping,
+//! process-substitution merging, and nested string reparsing (for `sh -c` and friends).
+//!
+//! Key entry points: `parse_command_line` and `parse_nested_command_line`.
+//! See `docs/developer/parsing-and-matching.md`.
+
 use brush_parser::{parse_tokens, tokenize_str, ParseError, ParserOptions, Token};
 
 use crate::model::ByteSpan;

@@ -1,3 +1,8 @@
+//! Pure-Rust fallback renderer for legacy `man` and BSD `mdoc` roff sources.
+//!
+//! Used when `mandoc` is unavailable and as the fast default backend during `corpus build`.
+//! See `docs/developer/resolution-and-extraction.md`.
+
 /// Pure-Rust fallback renderer for both legacy `man` and BSD `mdoc` roff sources.
 ///
 /// Produces clean plain-text sections matching the indentation conventions that

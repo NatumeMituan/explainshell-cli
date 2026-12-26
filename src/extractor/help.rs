@@ -1,3 +1,9 @@
+//! Sandboxed `--help` subprocess probing and state-machine option/subcommand parser.
+//!
+//! Enforces trusted `$PATH` checks (in `auto` mode), a 20-command denylist, cleared env vars,
+//! a 500 ms process-group timeout, and a 512 KiB per-stream capture cap.
+//! See `docs/developer/resolution-and-extraction.md`.
+
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,7 +17,7 @@ use regex::Regex;
 use crate::extractor::{make_summary, normalize_whitespace, parse_option_header};
 use crate::model::{OptionSpec, ParsedDoc, SourceProvenance, SubcommandSpec, EXTRACTOR_VERSION};
 
-/// Hard execution timeout for `--help` probes (DESIGN.md Section 8.2).
+/// Hard execution timeout for `--help` probes (see `docs/developer/resolution-and-extraction.md`).
 pub const HELP_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Hard output capture cap for `--help` probes (512 KiB).

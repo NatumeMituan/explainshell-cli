@@ -1,3 +1,9 @@
+//! Manpage decompression (`.gz`, `.xz`, `.zst`), `.so` redirect resolution, backend dispatch
+//! (`mandoc` with pure-Rust `roff` fallback), and structured option/subcommand extraction.
+//!
+//! Key entry points: `extract_manpage_file`, `extract_manpage_from_source`, and
+//! `parse_rendered_manpage`. See `docs/developer/resolution-and-extraction.md`.
+
 pub mod help;
 pub mod mandoc;
 pub mod roff;

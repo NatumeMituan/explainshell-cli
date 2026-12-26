@@ -1,3 +1,9 @@
+//! Read-only SQLite corpus pack queries and lifecycle management (`build`, `install`, `list`,
+//! `info`, `remove`, and `manifest.json` updates).
+//!
+//! Key types and entry points: `CorpusManager`, `PackInfo`, `build_corpus_pack`, and
+//! `build_corpus_from_docs`. See `docs/developer/storage-and-corpus.md`.
+
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};

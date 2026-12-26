@@ -1,3 +1,7 @@
+//! Pretty-printed JSON renderer for `model::Explanation` (`schema_version: 1`).
+//!
+//! Key entry point: `render_json`. See `docs/user/json-output.md` and `docs/developer/rendering.md`.
+
 use crate::model::Explanation;
 
 /// Renders the versioned (`schema_version: 1`) JSON explanation payload.

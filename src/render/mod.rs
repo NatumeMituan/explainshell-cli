@@ -1,3 +1,9 @@
+//! Output format selection, `NO_COLOR`-aware color policy, terminal width detection, and
+//! dispatch to the `diagram`, `plain`, and `json` renderers.
+//!
+//! Key types and entry points: `OutputFormat`, `ColorPolicy`, `RenderOptions`,
+//! `detect_terminal_width`, and `render`. See `docs/developer/rendering.md`.
+
 pub mod diagram;
 pub mod json;
 pub mod plain;

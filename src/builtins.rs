@@ -1,3 +1,9 @@
+//! Embedded POSIX/Bash operators, keywords, redirections, and builtins loaded from
+//! `data/shell_builtins.json` via `include_str!` and indexed once with `OnceLock`.
+//!
+//! Key entry points: `lookup_operator`, `lookup_keyword`, `lookup_builtin`, and
+//! `explain_redirection`. See `docs/developer/resolution-and-extraction.md`.
+
 use std::collections::HashMap;
 use std::sync::OnceLock;
 

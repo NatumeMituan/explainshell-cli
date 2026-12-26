@@ -1,58 +1,43 @@
 # explainshell-cli
 
+[![CI](https://github.com/NatumeMituan/explainshell-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/NatumeMituan/explainshell-cli/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A fast, offline-first CLI counterpart to [explainshell.com](https://explainshell.com/), written in Rust.
 
-`explain` parses full POSIX/Bash syntax with [`brush-parser`](https://crates.io/crates/brush-parser), resolves documentation **locally first** (so BSD vs. GNU flag semantics match your actual OS), falls back to optional offline SQLite corpus packs for cross-OS commands, and tags **every explained token with explicit source provenance**.
-
-## Highlights
-
-- **Local-first OS accuracy:** Uses embedded POSIX/Bash docs, your machine's `man` pages (`mandoc` + pure-Rust roff fallback), and hardened `--help` probing for modern subcommand CLIs (`docker compose up`, `git commit`, `cargo`, `kubectl`).
-- **Transparent cross-OS fetching (no heavy binary, no hosted packs):** If a command is missing locally, `explain` fetches your current OS's manpage on demand (and caches it offline). To query another OS—even when a local command exists—pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos`, or grab an offline SQLite pack with `explain corpus fetch ubuntu`.
-- **Explicit source provenance:** Every span clearly shows where its explanation came from:
-  - `[local man: tar(1) · macOS]`
-  - `[local --help: docker compose up]`
-  - `[remote man: ubuntu · systemctl(1)]`
-  - `[corpus: ubuntu · systemctl(1)]`
-  - `[shell: &&]` / `[shell: grammar]` / `[shell builtin: set (posix)]`
-  - `[unmatched]` (never silently dropped)
-- **Zero background daemons:** Local parse results live in flat JSON cache files (`$XDG_CACHE_HOME/explainshell-cli/local/`). Optional distro corpus packs are read-only SQLite `.db` files opened in-process only on fallback and closed immediately on exit.
-- **No scraping `explainshell.com`:** Build offline corpus packs from any manpage directory or tarball with `explain corpus build`, or install prebuilt `.db.zst` packs.
-- **Safe `--help` fallback:** Never forwards user arguments, rejects untrusted/relative paths in `auto` mode, enforces a 500 ms process-group timeout and 512 KiB capture cap, sanitizes env vars, and can be disabled entirely with `--help-fallback never`.
-- **Three renderers:** Column-aligned Unicode connector diagram (with width-adaptive footnote mode), pipe-friendly `plain`, and versioned `json` (`schema_version: 1`).
+`explain` parses full POSIX/Bash syntax with [`brush-parser`](https://crates.io/crates/brush-parser), resolves documentation **locally first** so BSD vs. GNU flag semantics match the machine you are actually using, falls back to optional offline SQLite corpus packs or on-demand upstream fetches for cross-OS commands, and tags **every explained token with explicit source provenance**.
 
 ## Showcase
 
-```text
-$ explain "tar -xzf app.tgz -C /opt"
+Captured on macOS (`explain --offline --help-fallback never --format diagram --width 100 "tar -xzf app.tgz -C /opt"`):
 
+```text
 tar -xzf app.tgz -C /opt
 └┬┘  ││└───┬───┘ └──┬──┘
- │   ││    │        └─ change directory before unpacking   [local man: tar(1) · macOS]
- │   ││    └─ read/write archive file (app.tgz)            [local man: tar(1) · macOS]
- │   │└─ filter the archive through gzip                   [local man: tar(1) · macOS]
- │   └─ extract files from an archive                      [local man: tar(1) · macOS]
- └─ manipulate tape archives                               [local man: tar(1) · macOS]
+ │   ││    │        └─ In c and r mode, this changes the directory before adding the following files
+ │   ││    │           (/opt)  [local man: tar(1) · macOS]
+ │   ││    └─ Read the archive from or write the archive to the specified file (app.tgz)
+ │   ││       [local man: tar(1) · macOS]
+ │   │└─ (c mode only) Compress the resulting archive with gzip(1)  [local man: tar(1) · macOS]
+ │   └─ Extract to disk from the archive  [local man: tar(1) · macOS]
+ └─ manipulate tape archives  [local man: tar(1) · macOS]
 ```
 
-Cross-OS command fallback with explicit corpus attribution:
+See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or [Rendering](docs/developer/rendering.md) for cross-OS corpus and CJK examples.
 
-```text
-$ explain "systemctl restart nginx && journalctl -u nginx -f"
+## Key features
 
-systemctl restart nginx && journalctl -u nginx -f
-└───┬───┘ └──┬──┘ └─┬─┘ └┤ └───┬────┘ └──┬───┘ └┤
-    │        │      │    │     │         │      └─ follow the journal            [corpus: ubuntu-24.04 · journalctl(1)]
-    │        │      │    │     │         └─ show entries for unit (nginx)        [corpus: ubuntu-24.04 · journalctl(1)]
-    │        │      │    │     └─ query the systemd journal                      [corpus: ubuntu-24.04 · journalctl(1)]
-    │        │      │    └─ run next command only if previous succeeds           [shell: &&]
-    │        │      └─ unit argument (nginx)                                     [corpus: ubuntu-24.04 · systemctl(1)]
-    │        └─ stop and then start the specified unit                           [corpus: ubuntu-24.04 · systemctl(1)]
-    └─ control the systemd system and service manager                            [corpus: ubuntu-24.04 · systemctl(1)]
-```
+- **Local-first OS accuracy:** Uses embedded POSIX/Bash docs, your machine's `man` pages (`mandoc` + pure-Rust roff fallback), and hardened `--help` probing for modern subcommand CLIs (`git commit`, `docker compose up`, `cargo`, `kubectl`).
+- **Transparent cross-OS lookup:** Pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos` to skip local docs and query that OS's documentation directly—or build an offline SQLite pack with `explain corpus fetch ubuntu` (fetches the built-in 139-command core preset; add `--all` on Ubuntu for the full section index).
+- **Explicit source provenance:** Every span shows where its text came from (local `man`, local `--help`, shell builtin/grammar, corpus pack, remote fetch, or `[unmatched]`—tokens are never silently dropped).
+- **Zero background daemons:** Caches live in flat JSON files; optional corpus packs are read-only SQLite `.db` files opened in-process only on fallback or OS-mismatch hint checks.
+- **No scraping `explainshell.com`:** Build packs from any local manpage tree/tarball (`explain corpus build`), fetch from official OS manpage servers, or install `.db`/`.db.zst` files.
+- **Safe `--help` fallback:** Never forwards user arguments, enforces a trusted `$PATH` check and 20-command denylist, clears the environment, caps probes at 500 ms and 512 KiB per stream, and can be disabled with `--help-fallback never`.
+- **Three output formats:** Column-aligned Unicode `diagram` (with width-adaptive footnote mode), pipe-friendly `plain`, and versioned `json` (`schema_version: 1`).
 
-## Installation
+## Install
 
-Build from source with Cargo (Rust 1.85+):
+Requires **Rust 1.88+**:
 
 ```sh
 git clone https://github.com/NatumeMituan/explainshell-cli.git
@@ -60,70 +45,104 @@ cd explainshell-cli
 cargo install --path .
 ```
 
-## Usage
+See [Installation](docs/user/installation.md) for Git installs, shell completions (`bash`, `elvish`, `fish`, `powershell`, `zsh`), upgrading, and uninstalling.
+
+## Quick start
 
 ```sh
-# 1. Quoted command string (recommended for pipes, redirections, and operators)
+# Quoted command string (recommended for pipes, redirections, and operators)
 explain "FOO=1 sudo -u www-data find /var/log -name '*.log' -exec rm -f {} + 2>/dev/null"
 
-# 2. Argument passthrough
+# Argument passthrough
 explain -- grep -rn "TODO" src/
 
-# 3. Stdin
+# Read from stdin
 echo "sed -i 's/foo/bar/g' file.txt" | explain -
 
-# Output formats & cross-OS overrides
-explain --format diagram --width 100 "tar -xzf app.tgz -C /opt"
+# Output formats
 explain --format plain "ls -la | wc -l"
-explain --format json "git commit -am 'initial'"
+explain --format json "tar -xzf app.tgz -C /opt"
+
+# Query another OS (skips local man pages)
 explain --os ubuntu "systemctl restart nginx && journalctl -u nginx -f"
-explain --os ubuntu "sed --in-place 's/foo/bar/g' file.txt"
-explain --os arch "iptables -t nat -A POSTROUTING -j MASQUERADE"
+
+# Stay completely offline and never probe --help
 explain --offline --source local --help-fallback never "tar -xzf app.tgz"
-```
 
-### Corpus Pack Management
-
-```sh
-# Fetch an offline SQLite pack directly from official upstream mirrors (default: --core)
+# Fetch an offline corpus pack from upstream
 explain corpus fetch ubuntu
-explain corpus fetch ubuntu --all --sections 1,8
-
-# Build a read-only SQLite corpus pack from a local manpage tree or tarball
-explain corpus build /usr/share/man --name ubuntu-24.04 --os "Ubuntu 24.04"
-
-# Install an existing .db or .db.zst pack from a file or URL
-explain corpus install ubuntu-24.04 --from ./ubuntu-24.04.db.zst
-
-# Inspect or manage packs
-explain corpus list
-explain corpus info ubuntu-24.04
-explain corpus remove ubuntu-24.04
 ```
 
-### Local Cache & Shell Completions
+> **Tip:** Always place global options **before** the command string (e.g., `explain --format plain "tar -xzf app.tgz"`). Trailing flags are explained as part of the command.
 
-```sh
-explain cache stats
-explain cache clear
-explain completions zsh > ~/.zfunc/_explain
+## Reading the output
+
+Every explained span carries a bracketed provenance badge:
+
+| Badge | Meaning |
+|---|---|
+| `[shell: &&]` / `[shell: grammar]` | Shell operator, keyword, redirection, env assignment, or substitution |
+| `[shell builtin: set (posix)]` | Embedded POSIX or Bash builtin |
+| `[local man: tar(1) · macOS]` | Man page installed on this machine |
+| `[local --help: docker compose up]` | Extracted from the binary's `--help` output |
+| `[corpus: ubuntu-24.04 · systemctl(1)]` | Loaded from an installed offline SQLite corpus pack |
+| `[remote man: ubuntu · systemctl(1)]` | Fetched from an official upstream server (or its remote cache) |
+| `[unmatched]` | No documentation found |
+
+See [Usage](docs/user/usage.md) for diagram reading tips, hints, and exit codes.
+
+## Configuration
+
+`explain` works with no config file. For persistent defaults, create `config.toml`:
+
+- **Linux:** `~/.config/explainshell-cli/config.toml` (or `$XDG_CONFIG_HOME/explainshell-cli/config.toml`)
+- **macOS:** `~/Library/Application Support/explainshell-cli/config.toml` (honors `XDG_CONFIG_HOME` if set)
+
+```toml
+corpus_order = ["ubuntu"]
+online_fallback = true
+help_fallback = "auto"
+default_format = "auto"
 ```
 
-## Architecture & Design
+See [Configuration](docs/user/configuration.md) for all keys, environment variables, cache paths, and caveats.
 
-- [DESIGN.md](DESIGN.md) — system overview, core data model, crate layout, CLI surface, testing & CI
-- [docs/parsing-and-matching.md](docs/parsing-and-matching.md) — `brush-parser` integration, flag clustering, wrappers & command quirks
-- [docs/resolution-and-extraction.md](docs/resolution-and-extraction.md) — local-first cascade, builtins, `mandoc`/roff extractors & `--help` security model
-- [docs/storage-and-corpus.md](docs/storage-and-corpus.md) — zero-daemon split storage, flat JSON cache & read-only SQLite corpus packs
-- [docs/rendering.md](docs/rendering.md) — Unicode diagram geometry, footnote fallback, `plain`/`json` formats & performance budgets
+## Documentation
 
-## Development
+Browse the full index in [docs/README.md](docs/README.md), or jump straight to the guide for you:
+
+### User guide
+
+- [Installation](docs/user/installation.md) — prerequisites, Cargo install, shell completions, upgrade, uninstall
+- [Usage](docs/user/usage.md) — input modes, output formats, reading diagrams, badges, hints, exit codes
+- [CLI reference](docs/user/cli-reference.md) — every global flag, subcommand, `--os` alias, and exit code
+- [Configuration](docs/user/configuration.md) — `config.toml`, platform paths, environment variables, cache management
+- [Documentation sources & corpus packs](docs/user/doc-sources-and-corpus-packs.md) — lookup order, offline mode, `--help` safety, corpus commands
+- [JSON output](docs/user/json-output.md) — `schema_version: 1` reference and `jq` recipes
+- [Troubleshooting & FAQ](docs/user/troubleshooting.md) — common questions and fixes
+
+### Developer guide
+
+- [Architecture](docs/developer/architecture.md) — system overview, crate layout, data model, where to start reading
+- [Parsing & matching](docs/developer/parsing-and-matching.md) — `brush-parser`, flag clustering, wrappers, command quirks
+- [Resolution & extraction](docs/developer/resolution-and-extraction.md) — OS-aware cascade, builtins, `mandoc`/roff, `--help` security
+- [Storage & corpus packs](docs/developer/storage-and-corpus.md) — flat JSON caches, `manifest.json`, SQLite corpus DDL
+- [Rendering](docs/developer/rendering.md) — diagram geometry, footnotes, `plain`/`json`, edge cases
+- [Testing](docs/developer/testing.md) — test suites, fixtures, `insta` snapshots, recall benchmark, CI
+- [Extending](docs/developer/extending.md) — recipes for wrappers, quirks, builtins, OS targets, flags, versioning
+- [Contributing](CONTRIBUTING.md) — dev setup, checks, commit style, PR checklist, docs-sync table
+
+## Contributing
+
+Contributions are welcome! Run the CI checks locally before opening a PR:
 
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and docs-sync checklist.
 
 ## License
 

@@ -1,3 +1,8 @@
+//! Primary manpage renderer delegating to the system `mandoc` binary when available.
+//!
+//! Checks availability once via `mandoc -T ascii` on null stdin (avoiding `-V`, which exits `5`
+//! on macOS/BSD). See `docs/developer/resolution-and-extraction.md`.
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;

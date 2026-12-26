@@ -1,3 +1,8 @@
+//! Matches parsed shell segments against resolved documentation, handling flag clustering,
+//! `group_id` pairing, `--` end-of-options, substitutions, wrapper unwrapping, and quirks.
+//!
+//! Key entry point: `match_input`. See `docs/developer/parsing-and-matching.md`.
+
 pub mod rules;
 pub mod wrappers;
 

@@ -1,4 +1,7 @@
-//! Curated special-syntax command quirks (DESIGN.md Section 9).
+//! Curated special-syntax command quirks (`find`, `dd`, `tar`, `ps`, `chmod`).
+//!
+//! Key helpers: `find_primary`, `is_find_exec_trigger`, `dd_operand`, `is_legacy_tar_flags`,
+//! `is_legacy_ps_flags`, and `chmod_mode`. See `docs/developer/parsing-and-matching.md`.
 
 /// Known `find` single-dash multi-character primaries and whether they consume an argument.
 pub fn find_primary(tok: &str) -> Option<(usize, &'static str)> {

@@ -1,3 +1,8 @@
+//! Column-aligned Unicode connector diagram renderer using `unicode-width`, right-to-left
+//! non-crossing stems, word wrapping, and automatic footnote/plain fallback.
+//!
+//! Key entry point: `render_diagram`. See `docs/developer/rendering.md`.
+
 use owo_colors::OwoColorize;
 use unicode_width::UnicodeWidthStr;
 
