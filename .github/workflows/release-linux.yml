@@ -78,7 +78,7 @@ jobs:
         run: |
           BIN="target/${{ matrix.target }}/release/explain"
           file "$BIN"
-          file "$BIN" | grep -q "statically linked"
+          file "$BIN" | grep -Eq "statically linked|static-pie linked"
 
       - name: Package release tarball and checksum
         env:
