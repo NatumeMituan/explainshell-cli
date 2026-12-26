@@ -1,0 +1,81 @@
+name: Release (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload (e.g. v0.1.0)"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to build and upload (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload-macos:
+    name: Build & Upload macOS (ARM64 + Intel)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Validate tag matches Cargo.toml version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          EXPECTED="${TAG#v}"
+          ACTUAL="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "error: Cargo.toml version (${ACTUAL}) does not match tag (${TAG})" >&2
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos
+
+      - name: Build Apple Silicon and Intel release binaries
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package release tarballs and checksums
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          HOST_ARCH="$(uname -m)"
+          if [ "$HOST_ARCH" = "arm64" ]; then
+            COMPLETION_BIN="target/aarch64-apple-darwin/release/explain"
+          else
+            COMPLETION_BIN="target/x86_64-apple-darwin/release/explain"
+          fi
+          ./scripts/package-release.sh "$TAG" "aarch64-apple-darwin" "target/aarch64-apple-darwin/release/explain" dist "$COMPLETION_BIN"
+          ./scripts/package-release.sh "$TAG" "x86_64-apple-darwin" "target/x86_64-apple-darwin/release/explain" dist "$COMPLETION_BIN"
+
+      - name: Ensure draft release exists and upload macOS assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --draft --title "$TAG" --generate-notes || true
+          gh release upload "$TAG" dist/* --clobber
+
+      - name: Finalize release if all four targets are present
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: ./scripts/finalize-release.sh "$TAG" --if-complete

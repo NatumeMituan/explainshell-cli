@@ -18,6 +18,7 @@ use explainshell_cli::parser;
 use explainshell_cli::remote::{fetch_corpus_pack, RemoteCache, TargetOs};
 use explainshell_cli::render::{detect_terminal_width, render, stdout_is_tty, RenderOptions};
 use explainshell_cli::resolver::{detect_os_label, ResolveContext, Resolver};
+use explainshell_cli::setup::{self, SetupEnv, SetupOptions};
 use explainshell_cli::storage::corpus::{build_corpus_pack, rebuild_corpus_pack, CorpusManager};
 use explainshell_cli::storage::local_cache::LocalCache;
 
@@ -55,7 +56,30 @@ fn run() -> Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             }
             Commands::Manpage => {
-                print!("{}", include_str!("../man/explain.1"));
+                print!("{}", setup::MANPAGE);
+                Ok(ExitCode::SUCCESS)
+            }
+            Commands::Setup {
+                uninstall,
+                dry_run,
+                shells,
+                all_shells,
+                no_manpage,
+                no_completions,
+                prefix,
+            } => {
+                let env = SetupEnv::from_process()?;
+                let opts = SetupOptions {
+                    uninstall,
+                    dry_run,
+                    shells,
+                    all_shells,
+                    no_manpage,
+                    no_completions,
+                    prefix,
+                };
+                let report = setup::run_setup(&opts, &env)?;
+                print!("{}", report.format_output());
                 Ok(ExitCode::SUCCESS)
             }
         };

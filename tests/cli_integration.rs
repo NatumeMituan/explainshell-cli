@@ -814,3 +814,114 @@ fn explain_can_explain_itself_using_bundled_manpage() {
         );
     }
 }
+
+#[test]
+fn setup_install_dry_run_prefix_and_uninstall() {
+    // 1. User-local install with explicit shells leaves ~/.zshrc untouched.
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let cfg = tmp.path().join("config");
+    fs::create_dir_all(&home).unwrap();
+    let zshrc = home.join(".zshrc");
+    fs::write(&zshrc, "# untouched\n").unwrap();
+
+    cargo_bin_cmd!("explain")
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", &data)
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("MANPATH", "")
+        .args(["setup", "--shell", "zsh", "--shell", "bash"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Installed man page"))
+        .stdout(predicate::str::contains("Installed zsh completions"))
+        .stdout(predicate::str::contains("Installed bash completions"))
+        .stdout(predicate::str::contains("fpath=(~/.zfunc"));
+
+    let man_file = data.join("man/man1/explain.1");
+    let zsh_file = home.join(".zfunc/_explain");
+    let bash_file = data.join("bash-completion/completions/explain");
+    assert!(man_file.is_file());
+    assert!(zsh_file.is_file());
+    assert!(bash_file.is_file());
+    assert!(fs::read_to_string(&man_file)
+        .unwrap()
+        .contains(".TH EXPLAIN 1"));
+    assert!(fs::read_to_string(&zsh_file)
+        .unwrap()
+        .contains("#compdef explain"));
+    assert!(!fs::read_to_string(&bash_file).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(&zshrc).unwrap(), "# untouched\n");
+
+    // 2. Dry-run in a fresh isolated directory writes nothing.
+    let dry_tmp = tempfile::tempdir().unwrap();
+    let dry_home = dry_tmp.path().join("home");
+    let dry_data = dry_tmp.path().join("data");
+    let dry_cfg = dry_tmp.path().join("config");
+    fs::create_dir_all(&dry_home).unwrap();
+
+    cargo_bin_cmd!("explain")
+        .env("HOME", &dry_home)
+        .env("XDG_DATA_HOME", &dry_data)
+        .env("XDG_CONFIG_HOME", &dry_cfg)
+        .args(["setup", "--dry-run", "--all-shells"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[dry-run] Would install"));
+
+    assert!(!dry_data.exists());
+    assert!(!dry_home.join(".zfunc").exists());
+    assert!(!dry_cfg.exists());
+
+    // 3. Prefix install with --all-shells populates standard share/ paths.
+    let prefix = tmp.path().join("usr_local");
+    cargo_bin_cmd!("explain")
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", &data)
+        .env("XDG_CONFIG_HOME", &cfg)
+        .args([
+            "setup",
+            "--prefix",
+            prefix.to_str().unwrap(),
+            "--all-shells",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Installed man page"))
+        .stdout(predicate::str::contains("Installed fish completions"))
+        .stdout(predicate::str::contains("Installed elvish completions"));
+
+    let expected_prefix_files = [
+        "share/man/man1/explain.1",
+        "share/bash-completion/completions/explain",
+        "share/zsh/site-functions/_explain",
+        "share/fish/vendor_completions.d/explain.fish",
+        "share/elvish/lib/explain.elv",
+    ];
+    for rel in expected_prefix_files {
+        assert!(
+            prefix.join(rel).is_file(),
+            "expected prefix file to exist: {rel}"
+        );
+    }
+
+    // 4. Uninstall removes only owned files and preserves parent directories.
+    cargo_bin_cmd!("explain")
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", &data)
+        .env("XDG_CONFIG_HOME", &cfg)
+        .args(["setup", "--uninstall", "--shell", "zsh", "--shell", "bash"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Removed man page"))
+        .stdout(predicate::str::contains("Removed zsh completions"))
+        .stdout(predicate::str::contains("Removed bash completions"));
+
+    assert!(!man_file.exists());
+    assert!(!zsh_file.exists());
+    assert!(!bash_file.exists());
+    assert!(man_file.parent().unwrap().is_dir());
+    assert!(zsh_file.parent().unwrap().is_dir());
+    assert!(bash_file.parent().unwrap().is_dir());
+}

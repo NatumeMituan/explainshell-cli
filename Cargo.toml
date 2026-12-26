@@ -8,6 +8,11 @@ repository = "https://github.com/NatumeMituan/explainshell-cli"
 keywords = ["cli", "shell", "bash", "manpage", "explainshell"]
 categories = ["command-line-utilities"]
 
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/explain-v{ version }-{ target }.tar.gz"
+bin-dir = "explain-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
 [lib]
 name = "explainshell_cli"
 path = "src/lib.rs"

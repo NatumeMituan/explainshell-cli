@@ -1,0 +1,128 @@
+name: Release (Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload (e.g. v0.1.0)"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to build and upload (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            musl_arch: x86_64
+            gnu_arch: x86_64
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            musl_arch: aarch64
+            gnu_arch: aarch64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Validate tag matches Cargo.toml version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          EXPECTED="${TAG#v}"
+          ACTUAL="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "error: Cargo.toml version (${ACTUAL}) does not match tag (${TAG})" >&2
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Install musl toolchain and symlink kernel headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools cmake
+          sudo ln -sfn /usr/include/linux "/usr/include/${{ matrix.musl_arch }}-linux-musl/linux"
+          sudo ln -sfn /usr/include/asm-generic "/usr/include/${{ matrix.musl_arch }}-linux-musl/asm-generic"
+          sudo ln -sfn "/usr/include/${{ matrix.gnu_arch }}-linux-gnu/asm" "/usr/include/${{ matrix.musl_arch }}-linux-musl/asm"
+
+      - name: Build static musl release binary
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked --target "${{ matrix.target }}"
+
+      - name: Verify static linkage
+        run: |
+          BIN="target/${{ matrix.target }}/release/explain"
+          file "$BIN"
+          file "$BIN" | grep -q "statically linked"
+
+      - name: Package release tarball and checksum
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          ./scripts/package-release.sh \
+            "$TAG" \
+            "${{ matrix.target }}" \
+            "target/${{ matrix.target }}/release/explain" \
+            dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  upload-linux:
+    name: Upload Linux assets to Draft Release
+    needs: build-linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Ensure draft release exists and upload Linux assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --draft --title "$TAG" --generate-notes || true
+          gh release upload "$TAG" dist/* --clobber
+
+      - name: Finalize release if all four targets are present
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: ./scripts/finalize-release.sh "$TAG" --if-complete

@@ -160,6 +160,30 @@ pub enum Commands {
     },
     /// Print the explain(1) manpage in roff format to stdout
     Manpage,
+    /// Install or remove shell completions and the explain(1) man page
+    Setup {
+        /// Remove installed shell completions and the man page instead of installing
+        #[arg(long)]
+        uninstall: bool,
+        /// Show planned changes without writing or removing any files
+        #[arg(long)]
+        dry_run: bool,
+        /// Target specific shell(s) (repeatable; overrides auto-detection)
+        #[arg(long = "shell", value_enum, conflicts_with = "all_shells")]
+        shells: Vec<Shell>,
+        /// Target all supported Unix shells (bash, zsh, fish, elvish)
+        #[arg(long)]
+        all_shells: bool,
+        /// Skip installing or removing the explain(1) man page
+        #[arg(long)]
+        no_manpage: bool,
+        /// Skip installing or removing shell completions
+        #[arg(long)]
+        no_completions: bool,
+        /// Install/remove under a custom prefix (e.g. /usr/local) instead of user-local XDG/home paths
+        #[arg(long)]
+        prefix: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

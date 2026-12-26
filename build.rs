@@ -1,3 +1,4 @@
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,6 +29,46 @@ fn main() {
     let digest = hasher.finalize();
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=EXTRACTOR_FINGERPRINT={}", &hex[..16]);
+
+    stamp_manpage_version();
+}
+
+fn stamp_manpage_version() {
+    let manpage_path = Path::new("man/explain.1");
+    println!("cargo:rerun-if-changed={}", manpage_path.display());
+
+    let raw = fs::read_to_string(manpage_path)
+        .unwrap_or_else(|e| panic!("failed to read {} in build.rs: {e}", manpage_path.display()));
+    let pkg_version = env::var("CARGO_PKG_VERSION")
+        .unwrap_or_else(|e| panic!("CARGO_PKG_VERSION not set in build.rs: {e}"));
+    let out_dir =
+        env::var("OUT_DIR").unwrap_or_else(|e| panic!("OUT_DIR not set in build.rs: {e}"));
+
+    let (first_line, rest) = raw.split_once('\n').unwrap_or((raw.as_str(), ""));
+    let marker = "\"explainshell-cli ";
+    let start = first_line.find(marker).unwrap_or_else(|| {
+        panic!("man/explain.1 line 1 is missing expected .TH marker {marker:?}: {first_line}")
+    });
+    let after_marker = &first_line[start + marker.len()..];
+    let end_rel = after_marker.find('"').unwrap_or_else(|| {
+        panic!("man/explain.1 line 1 has unterminated version quote: {first_line}")
+    });
+    let stamped_first = format!(
+        "{}\"explainshell-cli {}\"{}",
+        &first_line[..start],
+        pkg_version,
+        &after_marker[end_rel + 1..]
+    );
+
+    let stamped = if raw.contains('\n') {
+        format!("{stamped_first}\n{rest}")
+    } else {
+        stamped_first
+    };
+
+    let out_path = Path::new(&out_dir).join("explain.1");
+    fs::write(&out_path, stamped)
+        .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
 }
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {

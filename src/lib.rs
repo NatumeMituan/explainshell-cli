@@ -16,4 +16,5 @@ pub mod parser;
 pub mod remote;
 pub mod render;
 pub mod resolver;
+pub mod setup;
 pub mod storage;

@@ -27,6 +27,9 @@ explain \- fast, offline-first CLI for explaining shell commands with OS-accurat
 .I shell
 .br
 .B explain manpage
+.br
+.B explain setup
+.RI [ OPTIONS ]
 .SH DESCRIPTION
 .B explain
 parses POSIX and Bash shell command lines using
@@ -216,17 +219,16 @@ Fresh results are still written back to the cache.
 Print help information and exit.
 .TP
 \fB\-V\fR, \fB\-\-version\fR
-Print version information
-.RI ( explain " " 0.1.0 )
-and exit.
+Print version information and exit.
 .SH SUBCOMMANDS
 Global options are accepted by the parser on subcommands as well, though they
 have no effect on
 .BR corpus ,
 .BR cache ,
 .BR completions ,
+.BR manpage ,
 or
-.BR manpage .
+.BR setup .
 .SS explain corpus
 Manage offline SQLite manpage corpus packs stored in the corpora directory.
 .TP
@@ -340,6 +342,55 @@ and
 Print this
 .BR man (7)
 roff manual page to stdout.
+.SS explain setup
+Install or remove shell completions and this
+.BR explain (1)
+manual page.
+Never modifies shell RC files; prints read-only hints when the target directory
+is not yet on
+.B MANPATH
+or Zsh
+.BR fpath .
+.TP
+.B \-\-uninstall
+Remove installed completion files and the man page without deleting shared
+parent directories.
+.TP
+.B \-\-dry\-run
+Print planned changes without writing or removing any files.
+.TP
+\fB\-\-shell\fR \fISHELL\fR
+Target specific shell(s)
+.RB ( bash ,
+.BR elvish ,
+.BR fish ,
+.BR powershell ,
+.BR zsh ).
+Repeatable; overrides auto-detection.
+Conflicts with
+.BR \-\-all\-shells .
+.TP
+.B \-\-all\-shells
+Target all supported Unix shells
+.RB ( bash ,
+.BR zsh ,
+.BR fish ,
+.BR elvish ).
+Conflicts with
+.BR \-\-shell .
+.TP
+.B \-\-no\-manpage
+Skip installing or removing the
+.BR explain (1)
+manual page.
+.TP
+.B \-\-no\-completions
+Skip installing or removing shell completions.
+.TP
+\fB\-\-prefix\fR \fIDIR\fR
+Install or remove under
+.I DIR/share/...
+instead of user-local XDG and home directories.
 .SH PROVENANCE BADGES
 Every explained span carries a bracketed provenance badge identifying where its
 documentation came from:
@@ -617,17 +668,10 @@ explain corpus fetch ubuntu
 .fi
 .RE
 .PP
-Install this manual page so
-.B man explain
-works:
+Install this manual page and shell completions automatically:
 .RS
 .nf
-# macOS (Homebrew)
-explain manpage > \(dq$(brew \-\-prefix)/share/man/man1/explain.1\(dq
-
-# Linux
-mkdir \-p ~/.local/share/man/man1
-explain manpage > ~/.local/share/man/man1/explain.1
+explain setup
 .fi
 .RE
 .SH SEE ALSO

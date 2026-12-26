@@ -1,0 +1,15 @@
+[workspace]
+# Track releases via git tags rather than crates.io (skips `cargo publish`).
+git_only = true
+# Only create a tag/release when a release-plz Release PR is merged.
+release_always = false
+# Maintain CHANGELOG.md automatically via git-cliff from Conventional Commits.
+changelog_update = true
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+# Create the GitHub Release as a Draft pre-populated with CHANGELOG.md notes.
+# release-linux and release-macos attach all 4 tarballs, and scripts/finalize-release.sh
+# flips Draft -> Published atomically and updates NatumeMituan/homebrew-tap.
+git_release_enable = true
+git_release_draft = true
+git_release_name = "v{{ version }}"

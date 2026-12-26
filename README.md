@@ -38,15 +38,26 @@ See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or
 
 ## Install
 
-Requires **Rust 1.88+**:
+**Homebrew (macOS & Linux)** — installs prebuilt binary, man page, and completions automatically:
 
 ```sh
-git clone https://github.com/NatumeMituan/explainshell-cli.git
-cd explainshell-cli
-cargo install --path .
+brew install NatumeMituan/tap/explain
 ```
 
-See [Installation](docs/user/installation.md) for Git installs, shell completions (`bash`, `elvish`, `fish`, `powershell`, `zsh`), the `explain(1)` man page, upgrading, and uninstalling.
+**Shell installer (Linux & macOS)** — no build tools required:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh
+```
+
+**From source (Cargo, requires Rust 1.88+):**
+
+```sh
+cargo install --git https://github.com/NatumeMituan/explainshell-cli
+explain setup
+```
+
+See [Installation](docs/user/installation.md) for custom prefixes, `cargo-binstall`, manual shell completions, upgrading, and uninstalling.
 
 ## Quick start
 
@@ -130,6 +141,7 @@ Browse the full index in [docs/README.md](docs/README.md), or jump straight to t
 - [Storage & corpus packs](docs/developer/storage-and-corpus.md) — flat JSON caches, `manifest.json`, SQLite corpus DDL
 - [Rendering](docs/developer/rendering.md) — diagram geometry, footnotes, `plain`/`json`, edge cases
 - [Testing](docs/developer/testing.md) — test suites, fixtures, `insta` snapshots, recall benchmark, CI
+- [Releasing](docs/developer/releasing.md) — Draft-first Linux/macOS releases, local Mac fallback, Homebrew tap setup
 - [Extending](docs/developer/extending.md) — recipes for wrappers, quirks, builtins, OS targets, flags, versioning
 - [Contributing](CONTRIBUTING.md) — dev setup, checks, commit style, PR checklist, docs-sync table
 

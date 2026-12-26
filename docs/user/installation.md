@@ -2,146 +2,153 @@
 
 # Installation
 
-`explainshell-cli` builds and installs the `explain` binary from source using Cargo. There are no prebuilt binaries or background daemons to manage.
+`explainshell-cli` distributes the `explain` binary along with its `explain(1)` man page and shell completions. Prebuilt binaries require **no Rust toolchain or build tools**.
 
-## Prerequisites
+## Recommended: zero-build-tools installs
 
-- **Rust toolchain:** Rust **1.88 or newer** (required by the `brush-parser` dependency). Install or update Rust with [rustup](https://rustup.rs/).
-- **Git** (optional, if cloning the repository before building).
-- **Local `man` pages (recommended):** `explain` resolves commands against the man pages installed on your machine first. On minimal container images without `man` pages, it can fall back to on-demand upstream fetches or offline corpus packs.
-- **`mandoc` (optional):** When available on `PATH`, `explain` uses `mandoc` to render local man pages for higher formatting fidelity. If `mandoc` is not installed, a built-in pure-Rust roff renderer is used automatically.
+### Homebrew (macOS & Linux)
 
-## Install
-
-### From a local clone
+Installs the prebuilt binary, `explain(1)` man page, and `bash`/`zsh`/`fish` completions automatically—and removes them cleanly on `brew uninstall`:
 
 ```sh
+brew install NatumeMituan/tap/explain
+# or: brew install NatumeMituan/tap/explainshell-cli
+```
+
+### Universal shell installer (Linux & macOS)
+
+Downloads the matching prebuilt GitHub Release tarball (static `musl` binaries on Linux, native ARM64/Intel binaries on macOS), verifies its SHA-256 checksum, installs `explain` into `~/.local/bin`, and runs `explain setup` to install the man page and completions for your detected shells:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh
+```
+
+Useful options (pass after `sh -s --`):
+
+```sh
+# Install into a custom prefix (e.g. /usr/local)
+curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh -s -- --prefix /usr/local
+
+# Pin a specific release version
+curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh -s -- --version v0.1.0
+
+# Binary only (skip man page and completions)
+curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh -s -- --no-setup
+```
+
+`install.sh` never edits `~/.zshrc`, `~/.bashrc`, or other shell RC files. If `~/.local/bin`, `~/.local/share/man`, or `~/.zfunc` is missing from your environment, it prints the exact line to add.
+
+### Prebuilt archives & `cargo-binstall`
+
+- Download tarballs and `SHA256SUMS.txt` directly from [GitHub Releases](https://github.com/NatumeMituan/explainshell-cli/releases). Each archive contains `explain`, `man/explain.1`, and pre-generated completions under `completions/`.
+- If you already use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall):
+  ```sh
+  cargo binstall explainshell-cli
+  explain setup
+  ```
+
+## Build from source (Cargo)
+
+Requires **Rust 1.88 or newer** (for `brush-parser`).
+
+```sh
+# From a local clone
 git clone https://github.com/NatumeMituan/explainshell-cli.git
 cd explainshell-cli
 cargo install --path .
-```
 
-### Directly from Git
-
-```sh
+# Or directly from Git
 cargo install --git https://github.com/NatumeMituan/explainshell-cli
 ```
 
-Cargo installs the binary as `explain` into `~/.cargo/bin/` (make sure that directory is on your `PATH`).
+Cargo only installs the binary into `~/.cargo/bin/`. Run `explain setup` once afterward to install the man page and shell completions:
+
+```sh
+explain setup
+```
+
+> **Note:** Local `man` pages are recommended for host-accurate explanations. If `mandoc` is installed on `PATH`, `explain` uses it automatically for higher formatting fidelity; otherwise the built-in pure-Rust roff renderer is used.
 
 ## Verify the installation
 
 ```sh
 explain --version
 # explain 0.1.0
-```
 
-Try a quick command:
-
-```sh
 explain --offline "tar -xzf app.tgz -C /opt"
+man explain
 ```
 
-## Shell completions
+## Managing completions & the man page (`explain setup`)
 
-`explain completions <SHELL>` writes a completion script to stdout. Supported shells are `bash`, `elvish`, `fish`, `powershell`, and `zsh`.
-
-### Zsh
+`explain setup` is the single command for installing or removing the embedded `explain(1)` man page and shell completions (`bash`, `zsh`, `fish`, `elvish`, and `powershell`):
 
 ```sh
-mkdir -p ~/.zfunc
-explain completions zsh > ~/.zfunc/_explain
+# Preview what will be installed (writes nothing)
+explain setup --dry-run
+
+# Auto-detect installed shells and install completions + man page
+explain setup
+
+# Install for specific shell(s) or all Unix shells
+explain setup --shell zsh --shell fish
+explain setup --all-shells
+
+# Install under a custom prefix (e.g. /usr/local/share/...)
+explain setup --prefix /usr/local
+
+# Remove installed completions and man page
+explain setup --uninstall
 ```
 
-Ensure `~/.zfunc` is on your `fpath` before `compinit` runs in `~/.zshrc`:
+Default user-local locations (when `--prefix` is omitted):
+
+| Asset | Path |
+|---|---|
+| Man page | `${XDG_DATA_HOME:-~/.local/share}/man/man1/explain.1` |
+| Bash completions | `${XDG_DATA_HOME:-~/.local/share}/bash-completion/completions/explain` |
+| Zsh completions | `~/.zfunc/_explain` |
+| Fish completions | `${XDG_CONFIG_HOME:-~/.config}/fish/completions/explain.fish` |
+| Elvish completions | `${XDG_CONFIG_HOME:-~/.config}/elvish/lib/explain.elv` |
+| PowerShell completions (`--shell powershell` only) | `${XDG_CONFIG_HOME:-~/.config}/powershell/completions/explain.ps1` |
+
+`explain setup` never writes into Homebrew's prefix and never modifies shell RC files. If Zsh completions are installed into `~/.zfunc/_explain` and `~/.zshrc` does not reference `.zfunc`, it prints the snippet to add before `compinit`:
 
 ```sh
 fpath=(~/.zfunc $fpath)
 autoload -Uz compinit && compinit
 ```
 
-### Bash
+### Manual generation / viewing without installing
+
+You can still emit raw scripts or view the man page without writing files:
 
 ```sh
-mkdir -p ~/.local/share/bash-completion/completions
-explain completions bash > ~/.local/share/bash-completion/completions/explain
-```
-
-(Or source the output directly in `~/.bashrc`: `eval "$(explain completions bash)"`.)
-
-### Fish
-
-```sh
-mkdir -p ~/.config/fish/completions
-explain completions fish > ~/.config/fish/completions/explain.fish
-```
-
-### Elvish and PowerShell
-
-```sh
-# Elvish
-explain completions elvish > ~/.config/elvish/lib/explain.elv
-
-# PowerShell
-explain completions powershell > explain.ps1
-```
-
-## Man page
-
-`cargo install` only installs the `explain` binary—Cargo does not install manual pages automatically. To make `man explain` work, install the embedded `explain(1)` page emitted by `explain manpage`:
-
-### Install into your man path
-
-**macOS (Homebrew)** — `/opt/homebrew/share/man` (or `/usr/local/share/man` on Intel) is already on `manpath`:
-
-```sh
-explain manpage > "$(brew --prefix)/share/man/man1/explain.1"
-```
-
-**Linux:**
-
-```sh
-mkdir -p ~/.local/share/man/man1
-explain manpage > ~/.local/share/man/man1/explain.1
-```
-
-On most Linux setups `man` searches `~/.local/share/man` automatically. If `~/.local/share/man` is not on your `manpath` (or you are on macOS without Homebrew), install into `/usr/local/share/man/man1/explain.1` (with `sudo` if needed) or add `~/.local/share/man` to `MANPATH`.
-
-### View without installing
-
-```sh
-# From a local clone
-man ./man/explain.1
-
-# Directly from the installed binary (Linux)
-explain manpage | man -l -
-
-# Directly from the installed binary (macOS)
-explain manpage | mandoc -a
+explain completions zsh > ~/.zfunc/_explain
+explain manpage | man -l -      # Linux
+explain manpage | mandoc -a     # macOS
 ```
 
 ## Upgrade
 
-Re-run the same `cargo install` command you used originally:
-
-```sh
-# From a local clone
-git pull
-cargo install --path . --force
-
-# Or from Git
-cargo install --git https://github.com/NatumeMituan/explainshell-cli --force
-```
+- **Homebrew:** `brew upgrade explainshell-cli`
+- **`install.sh`:** Re-run the `curl ... | sh` command above (it replaces the binary atomically and refreshes completions/man page via `explain setup`).
+- **Cargo:** `cargo install --git https://github.com/NatumeMituan/explainshell-cli --force` (or `cargo install --path . --force`), then optionally re-run `explain setup` to refresh completions/man page.
 
 If an upgrade changes how documentation is extracted, cached entries are automatically invalidated; you can also clear them manually with `explain cache clear`.
 
 ## Uninstall
 
-Remove the binary:
-
-```sh
-cargo uninstall explainshell-cli
-```
+- **Homebrew:** `brew uninstall explainshell-cli`
+- **`install.sh`:**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh -s -- --uninstall
+  ```
+- **Cargo:**
+  ```sh
+  explain setup --uninstall
+  cargo uninstall explainshell-cli
+  ```
 
 Optionally remove configuration, caches, and any downloaded corpus packs:
 
@@ -156,8 +163,6 @@ Optionally remove configuration, caches, and any downloaded corpus packs:
   rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/explainshell-cli"
   rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/explainshell-cli"
   ```
-
-If you installed shell completions or the man page, remove the corresponding files you created above.
 
 ## See also
 

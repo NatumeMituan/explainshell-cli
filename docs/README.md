@@ -28,5 +28,6 @@ I'm a developer and I want to…
 | Deep-dive into flat JSON caches, `manifest.json`, and read-only SQLite corpus packs | [Storage & corpus packs](developer/storage-and-corpus.md) |
 | Deep-dive into diagram geometry, footnotes, `plain`/`json` rendering, and edge cases | [Rendering](developer/rendering.md) |
 | Run tests, add fixtures, update `insta` snapshots, or check the recall benchmark and CI | [Testing](developer/testing.md) |
+| Cut a release, run the local macOS fallback, or configure the Homebrew tap | [Releasing](developer/releasing.md) |
 | Add a wrapper, quirk, builtin, `--os` target, provenance variant, flag, or config key | [Extending](developer/extending.md) |
 | Learn the contribution workflow, commit style, PR checklist, and docs-sync table | [Contributing](../CONTRIBUTING.md) |

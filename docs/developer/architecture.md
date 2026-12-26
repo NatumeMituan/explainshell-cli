@@ -58,7 +58,7 @@ flowchart TD
 
 Trace a single invocation straight through the pipeline:
 
-1. [`src/main.rs`](../../src/main.rs) — `run()` parses CLI args (`src/cli.rs`), loads optional `config.toml`, discovers platform paths, dispatches `corpus`/`cache`/`completions`/`manpage`, or runs the pipeline.
+1. [`src/main.rs`](../../src/main.rs) — `run()` parses CLI args (`src/cli.rs`), loads optional `config.toml`, discovers platform paths, dispatches `corpus`/`cache`/`completions`/`manpage`/`setup`, or runs the pipeline.
 2. [`src/parser.rs`](../../src/parser.rs) — `parse_command_line()` validates POSIX/Bash syntax via `brush-parser` and returns `ParsedInput { segments }`.
 3. [`src/matcher/mod.rs`](../../src/matcher/mod.rs) — `match_input()` walks segments, delegates quirks (`rules.rs`) and wrappers (`wrappers.rs`), calls the resolver, and returns `(Vec<ExplainedSpan>, Vec<Hint>)`.
 4. [`src/resolver.rs`](../../src/resolver.rs) — `Resolver::resolve_with_subcommands()` / `resolve_command()` coordinates `builtins.rs`, `storage/local_cache.rs`, `extractor/`, `storage/corpus.rs`, and `remote.rs`.
@@ -72,9 +72,20 @@ Trace a single invocation straight through the pipeline:
 explainshell-cli/
 ├── .github/workflows/
 │   ├── ci.yml                      # Push/PR CI on ubuntu-latest (fmt, clippy, test)
-│   └── ci-macos.yml                # On-demand & tag CI on macos-latest
+│   ├── ci-macos.yml                # On-demand & tag CI on macos-latest
+│   ├── release-plz.yml             # Push-to-main: Release PR, CHANGELOG.md, Draft release + calls platform builds
+│   ├── release-linux.yml           # Static musl Linux builds + draft upload (workflow_call / dispatch)
+│   ├── release-macos.yml           # ARM64 + Intel macOS builds + draft upload (workflow_call / dispatch)
+│   └── release-finalize.yml        # Manual finalize trigger (used by local Mac fallback)
 ├── Cargo.toml
-├── build.rs                        # Computes compile-time EXTRACTOR_FINGERPRINT over src/extractor/
+├── release-plz.toml                # release-plz config (git-only, draft releases, CHANGELOG.md)
+├── build.rs                        # Computes EXTRACTOR_FINGERPRINT & stamps man/explain.1 version into OUT_DIR
+├── install.sh                      # Universal curl | sh installer (verifies SHA-256, runs `explain setup`)
+├── scripts/
+│   ├── package-release.sh          # Bundles binary, man page, completions, README, LICENSE + .sha256
+│   ├── render-homebrew-formula.sh  # Renders Formula/explainshell-cli.rb from release SHAs
+│   ├── finalize-release.sh         # Generates SHA256SUMS.txt, publishes draft, updates Homebrew tap
+│   └── release-macos.sh            # Local Mac escape hatch when GitHub macOS runners are queued
 ├── CONTRIBUTING.md                 # Dev setup, checks, PR checklist, docs-sync table
 ├── README.md                       # Primary entry point for users and developers
 ├── docs/
@@ -94,6 +105,7 @@ explainshell-cli/
 │       ├── storage-and-corpus.md
 │       ├── rendering.md
 │       ├── testing.md
+│       ├── releasing.md
 │       └── extending.md
 ├── data/
 │   └── shell_builtins.json         # Embedded POSIX/Bash operators, redirections, builtins
@@ -103,6 +115,7 @@ explainshell-cli/
 │   ├── lib.rs                      # Shared library exports
 │   ├── main.rs                     # CLI entry point, exit codes, subcommand dispatch
 │   ├── cli.rs                      # clap flags/subcommands, config.toml, path discovery
+│   ├── setup.rs                    # `explain setup` (install/uninstall completions & man page)
 │   ├── model.rs                    # ByteSpan, SourceProvenance, ParsedDoc, Explanation
 │   ├── parser.rs                   # brush-parser integration & segment grouping
 │   ├── builtins.rs                 # Embedded shell grammar & builtin lookup

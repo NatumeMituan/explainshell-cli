@@ -24,7 +24,7 @@ explain [OPTIONS] [ARGS]... [COMMAND]
 
 ## Global options
 
-All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, or `manpage` unless noted).
+All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, `manpage`, or `setup` unless noted).
 
 | Option | Values | Default | Description |
 |---|---|---|---|
@@ -156,6 +156,26 @@ Emit a shell completion script to stdout.
 ### `explain manpage`
 
 Emit the `explain(1)` manual page in `man(7)` roff format to stdout.
+
+### `explain setup`
+
+Install or remove shell completions and the embedded `explain(1)` man page. Never edits shell RC files (`~/.zshrc`, `~/.bashrc`, etc.); prints read-only setup hints if `manpath` or Zsh `fpath` does not yet include the installed directory.
+
+```text
+explain setup [OPTIONS]
+```
+
+| Option | Description |
+|---|---|
+| `--uninstall` | Remove installed `explain` completion files and the man page (never deletes shared parent directories). |
+| `--dry-run` | Print planned actions without creating directories, writing files, or removing files. |
+| `--shell <SHELL>` | Target specific shell(s) (`bash`, `elvish`, `fish`, `powershell`, `zsh`). Repeatable; overrides auto-detection. Conflicts with `--all-shells`. |
+| `--all-shells` | Target all supported Unix shells (`bash`, `zsh`, `fish`, `elvish`). Conflicts with `--shell`. |
+| `--no-manpage` | Skip installing or removing the `explain(1)` man page. |
+| `--no-completions` | Skip installing or removing shell completions. |
+| `--prefix <DIR>` | Install/remove under `<DIR>/share/...` instead of user-local XDG/home directories. |
+
+When neither `--shell` nor `--all-shells` is given, `explain setup` auto-detects shells from `$SHELL`, `PATH`, and existing config files/directories.
 
 ## Exit codes
 
