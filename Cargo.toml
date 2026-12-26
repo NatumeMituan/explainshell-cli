@@ -1,6 +1,6 @@
 [package]
 name = "explainshell-cli"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance"

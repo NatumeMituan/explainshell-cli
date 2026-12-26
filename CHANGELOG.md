@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/NatumeMituan/explainshell-cli/compare/v0.1.0...v0.1.1) - 2026-12-26
+
+### Fixed
+
+- disable default file completion in fish and zsh completions
+- test stamped manpage output and use canonical brew formula
+
+### Other
+
+- protect published releases and add GitHub App auth for release-plz
+- accept static-pie linked musl binaries in release-linux
+
 ## [0.1.0](https://github.com/NatumeMituan/explainshell-cli/releases/tag/v0.1.0) - 2026-12-26
 
 ### Added
