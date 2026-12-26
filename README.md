@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/NatumeMituan/explainshell-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/NatumeMituan/explainshell-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/NatumeMituan/explainshell-cli)
 
 A fast, offline-first CLI counterpart to [explainshell.com](https://explainshell.com/), written in Rust.
 
