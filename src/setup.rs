@@ -214,7 +214,7 @@ pub fn run_setup(opts: &SetupOptions, env: &SetupEnv) -> Result<SetupReport> {
             } else {
                 let bytes = match action.kind {
                     PlannedActionKind::Manpage => MANPAGE.as_bytes().to_vec(),
-                    PlannedActionKind::Completion(shell) => generate_completion_bytes(shell),
+                    PlannedActionKind::Completion(shell) => generate_completions(shell),
                 };
                 if let Some(parent) = action.path.parent() {
                     fs::create_dir_all(parent).with_context(|| {
@@ -391,10 +391,28 @@ pub fn select_shells(opts: &SetupOptions, env: &SetupEnv) -> Vec<Shell> {
     detected
 }
 
-fn generate_completion_bytes(shell: Shell) -> Vec<u8> {
+/// Generates a shell completion script for `explain` (shared by `explain completions`
+/// and `explain setup`).
+///
+/// For Fish, appends `complete -c explain -f` (since `clap_complete` omits `-f` when the
+/// root command has a positional `args` field, which otherwise leaks current-directory
+/// files into `explain <Tab>`) and adds explicit completions for path/enum positionals.
+pub fn generate_completions(shell: Shell) -> Vec<u8> {
     let mut cmd = Cli::command();
     let mut buf = Vec::new();
     generate(shell, &mut cmd, "explain", &mut buf);
+    if shell == Shell::Fish {
+        buf.extend_from_slice(
+            br#"
+# Disable default file completion for `explain` (clap_complete omits `-f` when a
+# command has positional args) and restore path/value completions where expected.
+complete -c explain -f
+complete -c explain -n "__fish_explain_using_subcommand corpus; and __fish_seen_subcommand_from build" -F
+complete -c explain -n "__fish_explain_using_subcommand completions" -f -a "bash elvish fish powershell zsh"
+complete -c explain -n "__fish_explain_using_subcommand corpus; and __fish_seen_subcommand_from fetch" -f -a "ubuntu arch freebsd macos"
+"#,
+        );
+    }
     buf
 }
 
@@ -727,6 +745,23 @@ mod tests {
         assert!(
             first_line.contains(&expected),
             "expected manpage .TH header to contain {expected}, got: {first_line}"
+        );
+    }
+
+    #[test]
+    fn fish_completions_disable_default_files_and_complete_shells() {
+        let fish = String::from_utf8(generate_completions(Shell::Fish)).unwrap();
+        assert!(fish.contains("complete -c explain -f\n"));
+        assert!(fish.contains("__fish_seen_subcommand_from build\" -F"));
+        assert!(fish.contains(
+            "__fish_explain_using_subcommand completions\" -f -a \"bash elvish fish powershell zsh\""
+        ));
+
+        let zsh = String::from_utf8(generate_completions(Shell::Zsh)).unwrap();
+        assert!(
+            !zsh.lines()
+                .any(|l| l.contains("::args") && l.contains(":_default")),
+            "unexpected :_default file fallback on ::args in zsh completions:\n{zsh}"
         );
     }
 }

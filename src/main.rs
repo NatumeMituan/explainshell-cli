@@ -4,12 +4,11 @@
 //! Exit codes: `0` success (including `[unmatched]` spans), `1` runtime error, `2` shell syntax
 //! error (or clap usage error). See `docs/developer/architecture.md`.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Context, Result};
-use clap::{CommandFactory, Parser};
-use clap_complete::generate;
+use clap::Parser;
 
 use explainshell_cli::cli::{AppConfig, AppPaths, CacheAction, Cli, Commands, CorpusAction};
 use explainshell_cli::matcher;
@@ -51,8 +50,10 @@ fn run() -> Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             }
             Commands::Completions { shell } => {
-                let mut command = Cli::command();
-                generate(shell, &mut command, "explain", &mut io::stdout());
+                let bytes = setup::generate_completions(shell);
+                io::stdout()
+                    .write_all(&bytes)
+                    .context("failed to write shell completions to stdout")?;
                 Ok(ExitCode::SUCCESS)
             }
             Commands::Manpage => {

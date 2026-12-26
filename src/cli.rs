@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum, ValueHint};
 use clap_complete::Shell;
 use directories::ProjectDirs;
 use serde::Deserialize;
@@ -32,7 +32,7 @@ pub struct Cli {
     pub color: ColorArg,
 
     /// Target terminal column width override
-    #[arg(long, global = true)]
+    #[arg(long, global = true, value_hint = ValueHint::Other)]
     pub width: Option<usize>,
 
     /// Documentation source resolution mode
@@ -40,11 +40,11 @@ pub struct Cli {
     pub source: SourceArg,
 
     /// Pin or prioritize a specific installed corpus pack (e.g. ubuntu-24.04)
-    #[arg(long, global = true)]
+    #[arg(long, global = true, value_hint = ValueHint::Other)]
     pub corpus: Option<String>,
 
     /// Target OS manpage source (ubuntu, arch, freebsd, macos)
-    #[arg(long, global = true)]
+    #[arg(long, global = true, value_hint = ValueHint::Other)]
     pub os: Option<String>,
 
     /// Disable all remote manpage fetches (use local docs, cache, and installed corpora only)
@@ -67,7 +67,7 @@ pub struct Cli {
     pub command: Option<Commands>,
 
     /// Shell command string to explain, `-` to read from stdin, or `-- <cmd> <args...>`
-    #[arg(trailing_var_arg = true)]
+    #[arg(trailing_var_arg = true, value_hint = ValueHint::Other)]
     pub args: Vec<String>,
 }
 
@@ -181,7 +181,7 @@ pub enum Commands {
         #[arg(long)]
         no_completions: bool,
         /// Install/remove under a custom prefix (e.g. /usr/local) instead of user-local XDG/home paths
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::DirPath)]
         prefix: Option<PathBuf>,
     },
 }
@@ -191,32 +191,34 @@ pub enum CorpusAction {
     /// Fetch manpages from an official upstream server and build a local SQLite pack
     Fetch {
         /// Target OS (ubuntu, arch, freebsd, macos)
+        #[arg(value_hint = ValueHint::Other)]
         os: String,
         /// Fetch the full section index instead of the curated core command set (ubuntu only)
         #[arg(long)]
         all: bool,
         /// Comma-separated manpage sections to fetch (default: 1,8,6,5)
-        #[arg(long, default_value = "1,8,6,5")]
+        #[arg(long, default_value = "1,8,6,5", value_hint = ValueHint::Other)]
         sections: String,
         /// Corpus pack identifier (defaults to the OS id, e.g. ubuntu)
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::Other)]
         name: Option<String>,
         /// Output .db path (defaults to NAME.db in the XDG data corpora dir)
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::FilePath)]
         out: Option<PathBuf>,
     },
     /// Build a SQLite corpus pack from a directory of manpages or tarball
     Build {
         /// Directory tree or .tar/.tar.gz/.tar.xz/.tar.zst archive
+        #[arg(value_hint = ValueHint::AnyPath)]
         input: PathBuf,
         /// Corpus pack identifier (e.g. ubuntu-24.04)
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::Other)]
         name: String,
         /// Human-readable OS label recorded in metadata
-        #[arg(long, default_value = "Linux")]
+        #[arg(long, default_value = "Linux", value_hint = ValueHint::Other)]
         os: String,
         /// Output .db path (defaults to NAME.db in the XDG data corpora dir)
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::FilePath)]
         out: Option<PathBuf>,
         /// Use `mandoc` when available during extraction (slower than pure-Rust roff)
         #[arg(long)]
@@ -225,9 +227,10 @@ pub enum CorpusAction {
     /// Install a corpus pack (.db or .db.zst) from a local file or URL
     Install {
         /// Corpus pack name
+        #[arg(value_hint = ValueHint::Other)]
         pack: String,
         /// Local path or HTTP(S) URL to .db / .db.zst
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::AnyPath)]
         from: String,
     },
     /// List installed corpus packs
@@ -235,17 +238,19 @@ pub enum CorpusAction {
     /// Show metadata for an installed corpus pack
     Info {
         /// Corpus pack name
+        #[arg(value_hint = ValueHint::Other)]
         pack: String,
     },
     /// Remove an installed corpus pack
     Remove {
         /// Corpus pack name
+        #[arg(value_hint = ValueHint::Other)]
         pack: String,
     },
     /// Reparse an installed schema v2 corpus pack offline using the current extractor
     Rebuild {
         /// Corpus pack name (omit when using --all)
-        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        #[arg(required_unless_present = "all", conflicts_with = "all", value_hint = ValueHint::Other)]
         pack: Option<String>,
         /// Rebuild all installed corpus packs
         #[arg(long)]

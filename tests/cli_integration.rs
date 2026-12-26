@@ -936,3 +936,15 @@ fn setup_install_dry_run_prefix_and_uninstall() {
     assert!(zsh_file.parent().unwrap().is_dir());
     assert!(bash_file.parent().unwrap().is_dir());
 }
+
+#[test]
+fn completions_fish_disables_default_file_completion() {
+    cargo_bin_cmd!("explain")
+        .args(["completions", "fish"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("complete -c explain -f\n"))
+        .stdout(predicate::str::contains(
+            "__fish_seen_subcommand_from build\" -F",
+        ));
+}
