@@ -58,7 +58,7 @@ flowchart TD
 
 Trace a single invocation straight through the pipeline:
 
-1. [`src/main.rs`](../../src/main.rs) — `run()` parses CLI args (`src/cli.rs`), loads optional `config.toml`, discovers platform paths, dispatches `corpus`/`cache`/`completions`, or runs the pipeline.
+1. [`src/main.rs`](../../src/main.rs) — `run()` parses CLI args (`src/cli.rs`), loads optional `config.toml`, discovers platform paths, dispatches `corpus`/`cache`/`completions`/`manpage`, or runs the pipeline.
 2. [`src/parser.rs`](../../src/parser.rs) — `parse_command_line()` validates POSIX/Bash syntax via `brush-parser` and returns `ParsedInput { segments }`.
 3. [`src/matcher/mod.rs`](../../src/matcher/mod.rs) — `match_input()` walks segments, delegates quirks (`rules.rs`) and wrappers (`wrappers.rs`), calls the resolver, and returns `(Vec<ExplainedSpan>, Vec<Hint>)`.
 4. [`src/resolver.rs`](../../src/resolver.rs) — `Resolver::resolve_with_subcommands()` / `resolve_command()` coordinates `builtins.rs`, `storage/local_cache.rs`, `extractor/`, `storage/corpus.rs`, and `remote.rs`.
@@ -96,6 +96,8 @@ explainshell-cli/
 │       └── extending.md
 ├── data/
 │   └── shell_builtins.json         # Embedded POSIX/Bash operators, redirections, builtins
+├── man/
+│   └── explain.1                   # Hand-authored man(7) manual page (embedded via `explain manpage`)
 ├── src/
 │   ├── lib.rs                      # Shared library exports
 │   ├── main.rs                     # CLI entry point, exit codes, subcommand dispatch

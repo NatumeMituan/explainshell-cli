@@ -158,6 +158,8 @@ pub enum Commands {
         /// Target shell
         shell: Shell,
     },
+    /// Print the explain(1) manpage in roff format to stdout
+    Manpage,
 }
 
 #[derive(Debug, Subcommand)]

@@ -457,3 +457,121 @@ fn explicit_host_os_matches_default_behavior() {
         explicit_out.get_output().stdout
     );
 }
+
+#[test]
+fn manpage_subcommand_outputs_embedded_roff() {
+    let expected = include_str!("../man/explain.1");
+    let assert = cargo_bin_cmd!("explain")
+        .args(["manpage"])
+        .assert()
+        .success();
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert!(stdout.starts_with(".TH EXPLAIN 1"));
+    assert!(stdout.contains(".SH NAME"));
+    assert!(stdout.contains(".SH OPTIONS"));
+    assert!(stdout.contains(".SH SUBCOMMANDS"));
+    assert_eq!(stdout, expected);
+}
+
+#[test]
+fn explain_can_explain_itself_using_bundled_manpage() {
+    use explainshell_cli::extractor::extract_manpage_from_source;
+    use explainshell_cli::model::{ArgCardinality, SourceProvenance};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+    let local_man = tmp.path().join("man").join("man1");
+    fs::create_dir_all(&local_man).unwrap();
+    let roff = include_str!("../man/explain.1");
+    fs::write(local_man.join("explain.1"), roff).unwrap();
+
+    // Verify both pure-Rust roff fallback and mandoc extract all 12 top-level flags with expected arity.
+    let required_value_flags = [
+        "--format",
+        "--color",
+        "--width",
+        "--source",
+        "--corpus",
+        "--os",
+        "--help-fallback",
+    ];
+    let bool_flags = [
+        (None, "--offline"),
+        (None, "--full"),
+        (None, "--no-cache"),
+        (Some("-h"), "--help"),
+        (Some("-V"), "--version"),
+    ];
+    for prefer_mandoc in [false, true] {
+        let backend = if prefer_mandoc {
+            "mandoc"
+        } else {
+            "pure-Rust roff"
+        };
+        let doc = extract_manpage_from_source(
+            roff,
+            "explain",
+            Some(1),
+            SourceProvenance::Unmatched,
+            prefer_mandoc,
+        );
+        for flag in required_value_flags {
+            let opt = doc
+                .find_long_option(flag)
+                .unwrap_or_else(|| panic!("{backend} extractor missed {flag}"));
+            assert_eq!(
+                opt.arg_cardinality,
+                ArgCardinality::Required,
+                "expected Required cardinality for {flag} ({backend})"
+            );
+        }
+        for (short, long) in bool_flags {
+            let opt = doc
+                .find_long_option(long)
+                .unwrap_or_else(|| panic!("{backend} extractor missed {long}"));
+            assert_eq!(
+                opt.arg_cardinality,
+                ArgCardinality::None,
+                "expected None cardinality for {long} ({backend})"
+            );
+            if let Some(s) = short {
+                assert!(
+                    opt.short.iter().any(|x| x == s),
+                    "expected short alias {s} for {long} ({backend}), got {:?}",
+                    opt.short
+                );
+            }
+        }
+    }
+
+    // End-to-end self-hosting check via `explain` reading its own manpage from MANPATH.
+    let assert = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("MANPATH", tmp.path().join("man"))
+        .args([
+            "--offline",
+            "--help-fallback",
+            "never",
+            "--format",
+            "json",
+            "explain --format plain --os ubuntu --full 'tar -xzf app.tgz'",
+        ])
+        .assert()
+        .success();
+
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let spans = json["spans"].as_array().unwrap();
+    for token in ["explain", "--format", "--os", "--full"] {
+        assert!(
+            spans.iter().any(|s| {
+                s["text"] == token
+                    && s["source"]["kind"] == "local_man"
+                    && s["source"]["page"] == "explain"
+            }),
+            "expected local_man explain span for '{token}', got: {json}"
+        );
+    }
+}

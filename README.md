@@ -46,7 +46,7 @@ cd explainshell-cli
 cargo install --path .
 ```
 
-See [Installation](docs/user/installation.md) for Git installs, shell completions (`bash`, `elvish`, `fish`, `powershell`, `zsh`), upgrading, and uninstalling.
+See [Installation](docs/user/installation.md) for Git installs, shell completions (`bash`, `elvish`, `fish`, `powershell`, `zsh`), the `explain(1)` man page, upgrading, and uninstalling.
 
 ## Quick start
 

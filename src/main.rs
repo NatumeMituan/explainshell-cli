@@ -1,5 +1,5 @@
 //! Binary entry point for `explain`: parses CLI options, loads optional `config.toml`,
-//! dispatches `corpus`/`cache`/`completions` subcommands, and runs the explain pipeline.
+//! dispatches `corpus`/`cache`/`completions`/`manpage` subcommands, and runs the explain pipeline.
 //!
 //! Exit codes: `0` success (including `[unmatched]` spans), `1` runtime error, `2` shell syntax
 //! error (or clap usage error). See `docs/developer/architecture.md`.
@@ -52,6 +52,10 @@ fn run() -> Result<ExitCode> {
             Commands::Completions { shell } => {
                 let mut command = Cli::command();
                 generate(shell, &mut command, "explain", &mut io::stdout());
+                Ok(ExitCode::SUCCESS)
+            }
+            Commands::Manpage => {
+                print!("{}", include_str!("../man/explain.1"));
                 Ok(ExitCode::SUCCESS)
             }
         };

@@ -24,7 +24,7 @@ explain [OPTIONS] [ARGS]... [COMMAND]
 
 ## Global options
 
-All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, or `completions` unless noted).
+All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, or `manpage` unless noted).
 
 | Option | Values | Default | Description |
 |---|---|---|---|
@@ -136,6 +136,10 @@ Emit a shell completion script to stdout.
 | Argument | Possible values |
 |---|---|
 | `<SHELL>` | `bash`, `elvish`, `fish`, `powershell`, `zsh` |
+
+### `explain manpage`
+
+Emit the `explain(1)` manual page in `man(7)` roff format to stdout.
 
 ## Exit codes
 

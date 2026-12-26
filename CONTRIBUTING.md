@@ -65,8 +65,8 @@ When your change affects behavior or interfaces, update the matching documentati
 
 | Change type | Update these docs |
 |---|---|
-| CLI flag or subcommand | [`docs/user/cli-reference.md`](docs/user/cli-reference.md), and [`README.md`](README.md) if prominent |
-| `config.toml` key or env var | [`docs/user/configuration.md`](docs/user/configuration.md), and [`docs/developer/storage-and-corpus.md`](docs/developer/storage-and-corpus.md) |
+| CLI flag or subcommand | [`docs/user/cli-reference.md`](docs/user/cli-reference.md), [`man/explain.1`](man/explain.1), and [`README.md`](README.md) if prominent |
+| `config.toml` key or env var | [`docs/user/configuration.md`](docs/user/configuration.md), [`man/explain.1`](man/explain.1), and [`docs/developer/storage-and-corpus.md`](docs/developer/storage-and-corpus.md) |
 | JSON output schema / `SpanKind` / `SourceProvenance` / hints | [`docs/user/json-output.md`](docs/user/json-output.md), [`docs/user/usage.md`](docs/user/usage.md), [`docs/developer/architecture.md`](docs/developer/architecture.md) |
 | Resolution cascade / `--os` target / `--help` security rules | [`docs/user/doc-sources-and-corpus-packs.md`](docs/user/doc-sources-and-corpus-packs.md), [`docs/developer/resolution-and-extraction.md`](docs/developer/resolution-and-extraction.md) |
 | Corpus schema / cache format / build or fetch pipeline | [`docs/developer/storage-and-corpus.md`](docs/developer/storage-and-corpus.md), [`docs/user/doc-sources-and-corpus-packs.md`](docs/user/doc-sources-and-corpus-packs.md) |

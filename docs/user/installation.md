@@ -86,6 +86,40 @@ explain completions elvish > ~/.config/elvish/lib/explain.elv
 explain completions powershell > explain.ps1
 ```
 
+## Man page
+
+`cargo install` only installs the `explain` binary—Cargo does not install manual pages automatically. To make `man explain` work, install the embedded `explain(1)` page emitted by `explain manpage`:
+
+### Install into your man path
+
+**macOS (Homebrew)** — `/opt/homebrew/share/man` (or `/usr/local/share/man` on Intel) is already on `manpath`:
+
+```sh
+explain manpage > "$(brew --prefix)/share/man/man1/explain.1"
+```
+
+**Linux:**
+
+```sh
+mkdir -p ~/.local/share/man/man1
+explain manpage > ~/.local/share/man/man1/explain.1
+```
+
+On most Linux setups `man` searches `~/.local/share/man` automatically. If `~/.local/share/man` is not on your `manpath` (or you are on macOS without Homebrew), install into `/usr/local/share/man/man1/explain.1` (with `sudo` if needed) or add `~/.local/share/man` to `MANPATH`.
+
+### View without installing
+
+```sh
+# From a local clone
+man ./man/explain.1
+
+# Directly from the installed binary (Linux)
+explain manpage | man -l -
+
+# Directly from the installed binary (macOS)
+explain manpage | mandoc -a
+```
+
 ## Upgrade
 
 Re-run the same `cargo install` command you used originally:
@@ -123,7 +157,7 @@ Optionally remove configuration, caches, and any downloaded corpus packs:
   rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/explainshell-cli"
   ```
 
-If you installed shell completions, remove the corresponding completion file you created above.
+If you installed shell completions or the man page, remove the corresponding files you created above.
 
 ## See also
 

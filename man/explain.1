@@ -1,0 +1,618 @@
+.TH EXPLAIN 1 "2026-12-26" "explainshell-cli 0.1.0" "User Commands"
+.SH NAME
+explain \- fast, offline-first CLI counterpart to explainshell.com
+.SH SYNOPSIS
+.B explain
+.RI [ OPTIONS ]
+.I \(dq<command>\(dq
+.br
+.B explain
+.RI [ OPTIONS ]
+.B \-\-
+.I command
+.RI [ args... ]
+.br
+.B explain
+.RI [ OPTIONS ]
+.B \-
+.br
+.B explain corpus
+.I action
+.RI [ args... ]
+.br
+.B explain cache
+.BR stats | clear
+.br
+.B explain completions
+.I shell
+.br
+.B explain manpage
+.SH DESCRIPTION
+.B explain
+parses POSIX and Bash shell command lines using
+.BR brush-parser ,
+resolves documentation locally first so BSD vs. GNU flag semantics match the
+machine you are actually running on, falls back to optional offline SQLite
+corpus packs or on-demand upstream fetches for cross-OS commands, and tags
+every explained token with explicit source provenance.
+.PP
+Documentation lookup follows an OS-aware cascade when targeting the host OS:
+embedded POSIX/Bash builtins, local
+.BR man (1)
+pages (rendered with
+.BR mandoc (1)
+when available, with a built-in pure-Rust roff fallback), sandboxed
+.B \-\-help
+probing (disabled for untrusted paths, denylisted commands, and when
+.B \-\-help-fallback never
+is set), installed SQLite corpus packs, and finally remote cache or upstream
+manpage fetches.
+When
+.B \-\-os
+specifies a different operating system from the host, local documentation is
+skipped entirely so flags match the requested OS.
+.PP
+.B Input modes:
+Pass a single quoted shell command string (recommended for pipes, redirections,
+and operators), use
+.B \-\-
+followed by unquoted arguments (which
+.B explain
+shell-quotes and reconstructs), or pass
+.B \-
+to read the command string from standard input (trailing CR/LF stripped).
+.PP
+.B Important:
+Global options must appear
+.B before
+the command string.
+Because trailing arguments are captured as the command to explain,
+writing
+.I explain \(dqtar \-xzf app.tgz\(dq \-\-format diagram
+explains
+.B \-\-format diagram
+as part of the target command rather than passing it to
+.BR explain .
+.SH OPTIONS
+.TP
+\fB\-\-format\fR \fIFORMAT\fR
+Output format:
+.BR auto ,
+.BR diagram ,
+.BR plain ,
+or
+.BR json .
+Defaults to
+.B auto
+(or
+.I default_format
+in
+.IR config.toml ).
+In
+.B auto
+mode,
+.B diagram
+is chosen when stdout is a TTY, width is at least 50 columns, and the input
+has at most 3 lines; otherwise
+.B plain
+is used.
+.TP
+\fB\-\-color\fR \fICOLOR\fR
+ANSI color policy:
+.BR auto ,
+.BR always ,
+or
+.BR never .
+Defaults to
+.BR auto ,
+which enables color only when stdout is a TTY and
+.B NO_COLOR
+is unset.
+.TP
+\fB\-\-width\fR \fIWIDTH\fR
+Target terminal column width override (positive integer, clamped to a minimum
+of 20).
+Defaults to the detected TTY width, then
+.BR $COLUMNS ,
+then 100.
+.TP
+\fB\-\-source\fR \fISOURCE\fR
+Documentation source resolution mode:
+.BR auto ,
+.BR local ,
+or
+.BR corpus .
+Defaults to
+.BR auto .
+.B local
+stops at local documentation (no corpus packs or remote fetches);
+.B corpus
+skips local
+.BR man (1)
+pages and
+.B \-\-help
+probing.
+.TP
+\fB\-\-corpus\fR \fICORPUS\fR
+Pin or prioritize a specific installed corpus pack (for example,
+.IR ubuntu-24.04 ).
+Overrides
+.I corpus_order
+in
+.IR config.toml .
+.TP
+\fB\-\-os\fR \fIOS\fR
+Target OS manpage source.
+When different from the host OS, local documentation is skipped completely.
+Matching is case-insensitive and whitespace-trimmed.
+Canonical IDs and accepted aliases:
+.RS
+.TP
+.B ubuntu
+.BR ubuntu ,
+.BR ubuntu-noble ,
+.BR ubuntu-24.04 ,
+.BR ubuntu24 ,
+.B debian
+(Ubuntu 24.04)
+.TP
+.B arch
+.BR arch ,
+.BR archlinux ,
+.B arch-linux
+(Arch Linux)
+.TP
+.B freebsd
+.BR freebsd ,
+.B bsd
+(FreeBSD)
+.TP
+.B macos
+.BR macos ,
+.BR mac ,
+.BR darwin ,
+.B osx
+(macOS)
+.RE
+.TP
+\fB\-\-offline\fR
+Disable all remote manpage fetches (uses local docs, caches, and installed
+corpus packs only).
+Also forced when
+.I online_fallback = false
+is set in
+.IR config.toml .
+.TP
+\fB\-\-help-fallback\fR \fIPOLICY\fR
+Policy for safe
+.B \-\-help
+subprocess probing when a local man page is missing:
+.BR auto ,
+.BR always ,
+or
+.BR never .
+Defaults to
+.B auto
+(or
+.I help_fallback
+in
+.IR config.toml ).
+.B always
+relaxes the untrusted-path check.
+.TP
+\fB\-\-full\fR
+Show full option descriptions instead of concise single-line summaries.
+Takes effect in
+.B diagram
+output;
+.B json
+output always includes both fields.
+.TP
+\fB\-\-no-cache\fR
+Bypass reading from the local and remote JSON caches for this run.
+Fresh results are still written back to the cache.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help information and exit.
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version information
+.RI ( explain " " 0.1.0 )
+and exit.
+.SH SUBCOMMANDS
+Global options are accepted by the parser on subcommands as well, though they
+have no effect on
+.BR corpus ,
+.BR cache ,
+.BR completions ,
+or
+.BR manpage .
+.SS explain corpus
+Manage offline SQLite manpage corpus packs stored in the corpora directory.
+.TP
+\fBcorpus fetch\fR [\fB\-\-all\fR] [\fB\-\-sections\fR \fISECTIONS\fR] [\fB\-\-name\fR \fINAME\fR] [\fB\-\-out\fR \fIPATH\fR] \fIOS\fR
+Fetch manpages from an official upstream server and build a local SQLite pack.
+Without
+.BR \-\-all ,
+fetches the built-in curated core preset (139 common utilities).
+.B \-\-all
+fetches the full section index
+.RB ( ubuntu
+only).
+.I SECTIONS
+is a comma-separated list of digits from 1, 5, 6, 7, 8 (default:
+.BR 1,8,6,5 ).
+.I NAME
+defaults to the canonical OS ID;
+.I PATH
+defaults to
+.IR <corpora-dir>/<name>.db .
+If a custom
+.B \-\-out
+path is given, the pack is not registered in
+.IR manifest.json .
+.TP
+\fBcorpus build \-\-name\fR \fINAME\fR [\fB\-\-os\fR \fILABEL\fR] [\fB\-\-out\fR \fIPATH\fR] [\fB\-\-use-mandoc\fR] \fIINPUT\fR
+Build a SQLite corpus pack from a local directory tree of manpages or a
+.BR .tar ,
+.BR .tar.gz ,
+.BR .tar.xz ,
+or
+.B .tar.zst
+archive.
+.I LABEL
+defaults to
+.BR Linux .
+.B \-\-use-mandoc
+uses
+.BR mandoc (1)
+when available during extraction (slower than the default pure-Rust roff
+extractor).
+.TP
+\fBcorpus install \-\-from\fR \fIPATH\fR|\fIURL\fR \fIPACK\fR
+Install a corpus pack
+.RB ( .db
+or
+.BR .db.zst )
+from a local file path or HTTP(S) URL into
+.IR <corpora-dir>/<pack>.db .
+Local files with a companion
+.I <file>.sha256
+sidecar are verified automatically.
+.TP
+\fBcorpus list\fR
+List installed corpus packs with their OS label, page count, size in KB, and
+path.
+When none are installed, prints the corpora directory path.
+.TP
+\fBcorpus info\fR \fIPACK\fR
+Show metadata for an installed corpus pack
+.RI ( pack_name ,
+.IR os_label ,
+.IR schema_version ,
+.IR extractor_version ,
+.IR built_at ,
+.IR page_count ,
+.IR size_bytes ,
+.IR path ).
+.TP
+\fBcorpus remove\fR \fIPACK\fR
+Remove an installed corpus pack and update
+.IR manifest.json .
+.SS explain cache
+Manage the flat JSON documentation caches.
+.TP
+\fBcache stats\fR
+Print the path, entry count, and total size in bytes for both the local cache
+and the remote cache.
+.TP
+\fBcache clear\fR
+Delete all cached files in both the local cache and the remote cache and report
+how many entries were removed.
+.SS explain completions
+.TP
+\fBcompletions\fR \fISHELL\fR
+Emit a shell completion script to stdout.
+Supported shells:
+.BR bash ,
+.BR elvish ,
+.BR fish ,
+.BR powershell ,
+and
+.BR zsh .
+.SS explain manpage
+.TP
+\fBmanpage\fR
+Print this
+.BR man (7)
+roff manual page to stdout.
+.SH PROVENANCE BADGES
+Every explained span carries a bracketed provenance badge identifying where its
+documentation came from:
+.TP
+.B [shell: &&] / [shell: grammar]
+Shell operator, keyword, redirection, environment assignment, or substitution.
+.TP
+.B [shell builtin: set (posix)]
+Embedded POSIX or Bash builtin.
+.TP
+.B [local man: tar(1) · macOS]
+Man page installed on the local machine.
+.TP
+.B [local \-\-help: docker compose up]
+Extracted from the binary's sandboxed
+.B \-\-help
+output.
+.TP
+.B [corpus: ubuntu-24.04 · systemctl(1)]
+Loaded from an installed offline SQLite corpus pack.
+.TP
+.B [remote man: ubuntu · systemctl(1)]
+Fetched from an official upstream server (or read from the remote cache).
+.TP
+.B [unmatched]
+No documentation was found for this token.
+.SH CONFIGURATION
+.B explain
+works without a configuration file.
+Optional persistent defaults can be placed in
+.IR config.toml .
+On all platforms,
+.B XDG_CONFIG_HOME
+overrides the base configuration directory.
+Default paths when unset are:
+.RS
+.TP
+Linux
+.I ~/.config/explainshell-cli/config.toml
+.TP
+macOS
+.I ~/Library/Application Support/explainshell-cli/config.toml
+.RE
+.PP
+Supported keys:
+.TP
+.B corpus_order
+Array of installed corpus pack names specifying fallback priority order when
+.B \-\-corpus
+is not passed (default:
+.BR [] ).
+.TP
+.B online_fallback
+Boolean controlling on-demand remote manpage fetches (default:
+.BR true ).
+When set to
+.BR false ,
+upstream HTTP fetches are disabled for normal
+.B explain
+runs and cannot be re-enabled from the CLI (there is no
+.B \-\-online
+flag).
+Cached pages under
+.I remote/
+are still read unless
+.B \-\-no-cache
+is passed, and explicit
+.B corpus fetch
+or
+.B corpus install
+commands are unaffected.
+.TP
+.B help_fallback
+String controlling
+.B \-\-help
+probing:
+.BR \(dqauto\(dq ,
+.BR \(dqalways\(dq ,
+or
+.B \(dqnever\(dq
+(default:
+.BR \(dqauto\(dq ).
+.TP
+.B default_format
+Default output format string:
+.BR \(dqauto\(dq ,
+.BR \(dqdiagram\(dq ,
+.BR \(dqplain\(dq ,
+or
+.B \(dqjson\(dq
+(default:
+.BR \(dqauto\(dq ).
+.TP
+.B os_label
+Optional string overriding the host OS label in local provenance badges.
+Auto-detected from macOS version or
+.I /etc/os-release
+if omitted.
+.PP
+Precedence is: CLI flag >
+.I config.toml
+> built-in default.
+If
+.I config.toml
+is unreadable, contains invalid TOML, or has invalid field types, it is
+silently ignored and defaults are used.
+Unrecognized string values for
+.I default_format
+or
+.I help_fallback
+also silently fall back to
+.BR \(dqauto\(dq .
+There are no
+.I color
+or
+.I width
+keys in
+.IR config.toml .
+.SH ENVIRONMENT
+.TP
+.B XDG_CONFIG_HOME
+Overrides the base config directory on all platforms (including macOS).
+.TP
+.B XDG_CACHE_HOME
+Overrides the base cache directory on all platforms (including macOS).
+.TP
+.B XDG_DATA_HOME
+Overrides the base data (corpora) directory on all platforms (including macOS).
+.TP
+.B NO_COLOR
+When set (to any value, including the empty string), disables ANSI colors
+under
+.BR "\-\-color auto" .
+.TP
+.B COLUMNS
+Fallback terminal column width when stdout is not a TTY and
+.B \-\-width
+is not passed (minimum 20).
+.TP
+.B MANPATH
+Colon-separated directories searched for local man pages before
+.IR /opt/homebrew/share/man ,
+.IR /usr/local/share/man ,
+and
+.IR /usr/share/man .
+.TP
+.B PATH
+Searched to locate binaries for
+.B \-\-help
+probing (and forwarded to
+.B \-\-help
+subprocesses).
+.TP
+.B HOME
+Forwarded to
+.B \-\-help
+subprocesses when set.
+.SH FILES
+Default base directories are
+.IR ~/.config/explainshell-cli ,
+.IR ~/.cache/explainshell-cli ,
+and
+.I ~/.local/share/explainshell-cli
+on Linux, or
+.IR ~/Library/Application\ Support/explainshell-cli ,
+.IR ~/Library/Caches/explainshell-cli ,
+and
+.I ~/Library/Application\ Support/explainshell-cli
+on macOS, unless overridden by
+.B XDG_*
+environment variables.
+.TP
+.I config.toml
+Optional TOML configuration file (under config base directory).
+.TP
+.I local/<sha256>.json
+Cached parsed local man pages and
+.B \-\-help
+output (under cache base directory).
+Automatically invalidated when the source file's mtime, size, or extractor
+version changes.
+.TP
+.I remote/<os>/<name>.json
+Cached parsed man pages fetched from upstream servers (under cache base
+directory).
+Invalidated when the extractor version changes.
+.TP
+.I corpora/<pack>.db
+Installed read-only SQLite corpus packs (under data base directory).
+.TP
+.I corpora/manifest.json
+Metadata index updated by
+.BR "corpus install" ,
+.BR "corpus remove" ,
+and default-destination
+.B corpus fetch
+or
+.BR "corpus build" .
+.SH EXIT STATUS
+.TP
+.B 0
+Success (including commands that contain
+.B [unmatched]
+spans or hints).
+.TP
+.B 1
+Runtime error (for example, no command provided, unsupported
+.BR \-\-os ,
+or corpus build/install failure).
+.TP
+.B 2
+Shell syntax error (prints a caret diagnostic to stderr) or invalid CLI
+flags/arguments (usage error).
+.SH EXAMPLES
+Explain a quoted command string with assignments, redirections, and
+.BR find (1)
+actions:
+.RS
+.nf
+explain \(dqFOO=1 sudo \-u www\-data find /var/log \-name \(aq*.log\(aq \-exec rm \-f {} + 2>/dev/null\(dq
+.fi
+.RE
+.PP
+Use argument passthrough:
+.RS
+.nf
+explain \-\- grep \-rn \(dqTODO\(dq src/
+.fi
+.RE
+.PP
+Read a command from standard input:
+.RS
+.nf
+echo \(dqsed \-i \(aqs/foo/bar/g\(aq file.txt\(dq | explain \-
+.fi
+.RE
+.PP
+Emit pipe-friendly plain text or versioned JSON
+.RI ( schema_version: " " 1 ):
+.RS
+.nf
+explain \-\-format plain \(dqls \-la | wc \-l\(dq
+explain \-\-format json \(dqtar \-xzf app.tgz \-C /opt\(dq
+.fi
+.RE
+.PP
+Query another OS without consulting local man pages:
+.RS
+.nf
+explain \-\-os ubuntu \(dqsystemctl restart nginx && journalctl \-u nginx \-f\(dq
+.fi
+.RE
+.PP
+Stay completely offline and disable
+.B \-\-help
+probing:
+.RS
+.nf
+explain \-\-offline \-\-source local \-\-help\-fallback never \(dqtar \-xzf app.tgz\(dq
+.fi
+.RE
+.PP
+Fetch an offline Ubuntu core corpus pack:
+.RS
+.nf
+explain corpus fetch ubuntu
+.fi
+.RE
+.PP
+Install this manual page so
+.B man explain
+works:
+.RS
+.nf
+# macOS (Homebrew)
+explain manpage > \(dq$(brew \-\-prefix)/share/man/man1/explain.1\(dq
+
+# Linux
+mkdir \-p ~/.local/share/man/man1
+explain manpage > ~/.local/share/man/man1/explain.1
+.fi
+.RE
+.SH SEE ALSO
+.BR man (1),
+.BR mandoc (1),
+.BR bash (1),
+.BR sh (1)
+.PP
+Project homepage and documentation:
+.I https://github.com/NatumeMituan/explainshell-cli

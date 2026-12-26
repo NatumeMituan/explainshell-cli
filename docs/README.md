@@ -8,7 +8,7 @@ I'm a user and I want to…
 
 | Task | Page |
 |---|---|
-| Install `explain`, set up shell completions, upgrade, or uninstall | [Installation](user/installation.md) |
+| Install `explain`, set up shell completions or the man page, upgrade, or uninstall | [Installation](user/installation.md) |
 | Explain a command, choose an output format, and read diagrams/badges | [Usage](user/usage.md) |
 | Look up a specific flag, subcommand, `--os` alias, or exit code | [CLI reference](user/cli-reference.md) |
 | Set defaults in `config.toml`, see file locations, or manage the cache | [Configuration](user/configuration.md) |
