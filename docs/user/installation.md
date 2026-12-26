@@ -11,8 +11,7 @@
 Installs the prebuilt binary, `explain(1)` man page, and `bash`/`zsh`/`fish` completions automatically—and removes them cleanly on `brew uninstall`:
 
 ```sh
-brew install NatumeMituan/tap/explain
-# or: brew install NatumeMituan/tap/explainshell-cli
+brew install NatumeMituan/tap/explainshell-cli
 ```
 
 ### Universal shell installer (Linux & macOS)

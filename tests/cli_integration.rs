@@ -699,18 +699,29 @@ fn corpus_rebuild_errors_cleanly_on_legacy_v1_pack_while_reads_still_work() {
 
 #[test]
 fn manpage_subcommand_outputs_embedded_roff() {
-    let expected = include_str!("../man/explain.1");
+    let expected = explainshell_cli::setup::MANPAGE;
+    let raw = include_str!("../man/explain.1");
     let assert = cargo_bin_cmd!("explain")
         .args(["manpage"])
         .assert()
         .success();
 
     let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let expected_header = format!("\"explainshell-cli {}\"", env!("CARGO_PKG_VERSION"));
     assert!(stdout.starts_with(".TH EXPLAIN 1"));
+    assert!(stdout
+        .lines()
+        .next()
+        .unwrap_or("")
+        .contains(&expected_header));
     assert!(stdout.contains(".SH NAME"));
     assert!(stdout.contains(".SH OPTIONS"));
     assert!(stdout.contains(".SH SUBCOMMANDS"));
     assert_eq!(stdout, expected);
+    assert_eq!(
+        stdout.split_once('\n').map(|(_, body)| body),
+        raw.split_once('\n').map(|(_, body)| body)
+    );
 }
 
 #[test]
@@ -722,7 +733,7 @@ fn explain_can_explain_itself_using_bundled_manpage() {
     let (cfg, cache, data) = setup_xdg(tmp.path());
     let local_man = tmp.path().join("man").join("man1");
     fs::create_dir_all(&local_man).unwrap();
-    let roff = include_str!("../man/explain.1");
+    let roff = explainshell_cli::setup::MANPAGE;
     fs::write(local_man.join("explain.1"), roff).unwrap();
 
     // Verify both pure-Rust roff fallback and mandoc extract all 12 top-level flags with expected arity.

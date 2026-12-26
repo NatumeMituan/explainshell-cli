@@ -41,7 +41,7 @@ See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or
 **Homebrew (macOS & Linux)** — installs prebuilt binary, man page, and completions automatically:
 
 ```sh
-brew install NatumeMituan/tap/explain
+brew install NatumeMituan/tap/explainshell-cli
 ```
 
 **Shell installer (Linux & macOS)** — no build tools required:
