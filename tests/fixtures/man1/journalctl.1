@@ -1,0 +1,16 @@
+.TH JOURNALCTL 1 "2024" "systemd" "User Commands"
+.SH NAME
+journalctl \- query the systemd journal
+.SH OPTIONS
+.TP
+\fB\-u\fR UNIT, \fB\-\-unit\fR=UNIT
+Show messages for the specified systemd unit.
+.TP
+\fB\-f\fR, \fB\-\-follow\fR
+Show only the most recent journal entries and continuously print new entries.
+.TP
+\fB\-n\fR LINES, \fB\-\-lines\fR=LINES
+Show the most recent journal events and limit the number of events shown.
+.TP
+\fB\-b\fR, \fB\-\-boot\fR
+Show messages from a specific boot.

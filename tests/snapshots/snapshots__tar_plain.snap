@@ -1,0 +1,11 @@
+---
+source: tests/snapshots.rs
+expression: out
+---
+tar -xzf app.tgz -C /opt
+
+  tar         manipulate tape archives                              [corpus: ubuntu-24.04 · tar(1)]
+  -x          Extract to disk from the archive                      [corpus: ubuntu-24.04 · tar(1)]
+  -z          Filter the archive through gzip                       [corpus: ubuntu-24.04 · tar(1)]
+  -f app.tgz  Read the archive from or write the archive to the specified file (app.tgz)  [corpus: ubuntu-24.04 · tar(1)]
+  -C /opt     Change to directory before processing remaining files (/opt)  [corpus: ubuntu-24.04 · tar(1)]

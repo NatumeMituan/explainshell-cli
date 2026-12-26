@@ -1,0 +1,19 @@
+.TH SED 1 "2024" "GNU sed" "User Commands"
+.SH NAME
+sed \- stream editor for filtering and transforming text
+.SH OPTIONS
+.TP
+\fB\-n\fR, \fB\-\-quiet\fR, \fB\-\-silent\fR
+suppress automatic printing of pattern space
+.TP
+\fB\-e\fR script, \fB\-\-expression\fR=script
+add the script to the commands to be executed
+.TP
+\fB\-f\fR script-file, \fB\-\-file\fR=script-file
+add the contents of script-file to the commands to be executed
+.TP
+\fB\-i\fR[SUFFIX], \fB\-\-in\-place\fR[=SUFFIX]
+edit files in place (makes backup if SUFFIX supplied)
+.TP
+\fB\-E\fR, \fB\-r\fR, \fB\-\-regexp\-extended\fR
+use extended regular expressions in the script

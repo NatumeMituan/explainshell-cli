@@ -1,0 +1,30 @@
+---
+source: tests/snapshots.rs
+expression: out
+---
+FOO=1 sudo -u www-data find /var/log -name '*.log' -exec rm -f {} + 2>/dev/null
+  1    2        3       4      5           6         7    8  9  1011     12
+
+  [ 1] FOO=1          set environment variable FOO for this command
+       [shell: grammar]
+  [ 2] sudo           execute a command as another user
+       [corpus: ubuntu-24.04 · sudo(8)]
+  [ 3] -u www-data    Run the command as a user other than the default target user (www-data)
+       [corpus: ubuntu-24.04 · sudo(8)]
+  [ 4] find           walk a file hierarchy  [corpus: ubuntu-24.04 · find(1)]
+  [ 5] /var/log       operand (/var/log) for find
+       [corpus: ubuntu-24.04 · find(1)]
+  [ 6] -name '*.log'  match filename against shell wildcard pattern
+       [corpus: ubuntu-24.04 · find(1)]
+  [ 7] -exec          execute command for each matched file (end with ; or +)
+       [corpus: ubuntu-24.04 · find(1)]
+  [ 8] rm             remove files or directories
+       [corpus: ubuntu-24.04 · rm(1)]
+  [ 9] -f             ignore nonexistent files and arguments, never prompt
+       [corpus: ubuntu-24.04 · rm(1)]
+  [10] {}             replaced with matched pathname(s)
+       [corpus: ubuntu-24.04 · find(1)]
+  [11] +              batch matched paths into one invocation
+       [corpus: ubuntu-24.04 · find(1)]
+  [12] 2>/dev/null    redirect stderr to /dev/null (discard error output)
+       [shell: grammar]

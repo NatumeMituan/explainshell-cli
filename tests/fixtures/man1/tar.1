@@ -1,0 +1,26 @@
+.Dd March 1, 2024
+.Dt TAR 1
+.Os macOS 15
+.Sh NAME
+.Nm tar
+.Nd manipulate tape archives
+.Sh DESCRIPTION
+Create and manipulate streaming archive files.
+.Bl -tag -width Ds
+.It Fl x
+Extract to disk from the archive.
+.It Fl c
+Create a new archive containing the specified items.
+.It Fl t
+List archive contents to stdout.
+.It Fl z
+Filter the archive through gzip.
+.It Fl j
+Filter the archive through bzip2.
+.It Fl v
+Produce verbose output.
+.It Fl f Ar file
+Read the archive from or write the archive to the specified file.
+.It Fl C Ar directory
+Change to directory before processing remaining files.
+.El

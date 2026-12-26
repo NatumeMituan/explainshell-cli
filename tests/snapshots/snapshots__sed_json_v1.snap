@@ -1,0 +1,87 @@
+---
+source: tests/snapshots.rs
+expression: v
+---
+{
+  "hints": [],
+  "input": "sed -i 's/foo/bar/g' file.txt",
+  "schema_version": 1,
+  "spans": [
+    {
+      "depth": 0,
+      "description": "stream editor for filtering and transforming text",
+      "group_id": null,
+      "kind": "command",
+      "source": {
+        "kind": "corpus",
+        "os_label": "Ubuntu 24.04",
+        "pack": "ubuntu-24.04",
+        "page": "sed",
+        "section": 1
+      },
+      "span": {
+        "end": 3,
+        "start": 0
+      },
+      "summary": "stream editor for filtering and transforming text",
+      "text": "sed"
+    },
+    {
+      "depth": 0,
+      "description": "edit files in place (makes backup if SUFFIX supplied)",
+      "group_id": null,
+      "kind": "short_flag",
+      "source": {
+        "kind": "corpus",
+        "os_label": "Ubuntu 24.04",
+        "pack": "ubuntu-24.04",
+        "page": "sed",
+        "section": 1
+      },
+      "span": {
+        "end": 6,
+        "start": 4
+      },
+      "summary": "edit files in place (makes backup if SUFFIX supplied)",
+      "text": "-i"
+    },
+    {
+      "depth": 0,
+      "description": null,
+      "group_id": null,
+      "kind": "positional",
+      "source": {
+        "kind": "corpus",
+        "os_label": "Ubuntu 24.04",
+        "pack": "ubuntu-24.04",
+        "page": "sed",
+        "section": 1
+      },
+      "span": {
+        "end": 20,
+        "start": 7
+      },
+      "summary": "operand (s/foo/bar/g) for sed",
+      "text": "'s/foo/bar/g'"
+    },
+    {
+      "depth": 0,
+      "description": null,
+      "group_id": null,
+      "kind": "positional",
+      "source": {
+        "kind": "corpus",
+        "os_label": "Ubuntu 24.04",
+        "pack": "ubuntu-24.04",
+        "page": "sed",
+        "section": 1
+      },
+      "span": {
+        "end": 29,
+        "start": 21
+      },
+      "summary": "operand (file.txt) for sed",
+      "text": "file.txt"
+    }
+  ]
+}

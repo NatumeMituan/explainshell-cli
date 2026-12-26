@@ -1,0 +1,493 @@
+{
+  "operators": {
+    "|": "pipe stdout of left command into stdin of right command",
+    "|&": "pipe stdout and stderr of left command into stdin of right command",
+    "&&": "run next command only if previous command succeeds (exit 0)",
+    "||": "run next command only if previous command fails (non-zero exit)",
+    ";": "run commands sequentially regardless of exit status",
+    "&": "run preceding command asynchronously in the background",
+    "!": "negate the exit status of the following pipeline",
+    "--": "end of command options; treat remaining tokens as operands"
+  },
+  "redirections": {
+    ">": "redirect stdout to file, overwriting existing contents",
+    ">>": "redirect stdout to file, appending to existing contents",
+    "<": "redirect stdin to read from file",
+    "<>": "open file for both reading and writing on fd",
+    ">|": "redirect stdout to file, overriding noclobber",
+    ">&": "duplicate output file descriptor",
+    "<&": "duplicate input file descriptor",
+    "&>": "redirect both stdout and stderr to file (overwrite)",
+    "&>>": "redirect both stdout and stderr to file (append)",
+    "<<<": "here-string: pass word as stdin to the command",
+    "<<": "here-document: feed multi-line text as stdin until delimiter",
+    "<<-": "here-document: feed multi-line text as stdin, stripping leading tabs",
+    "2>/dev/null": "redirect stderr to /dev/null (discard error output)",
+    "2>&1": "redirect stderr to stdout (merge error and standard output)",
+    ">/dev/null": "redirect stdout to /dev/null (discard standard output)",
+    "1>/dev/null": "redirect stdout to /dev/null (discard standard output)",
+    "&>/dev/null": "discard both stdout and stderr"
+  },
+  "keywords": {
+    "if": "start conditional branch",
+    "then": "begin commands executed when condition succeeds",
+    "elif": "add fallback conditional branch",
+    "else": "begin commands executed when all conditions fail",
+    "fi": "end conditional block",
+    "for": "start loop iterating over a list of items",
+    "in": "specify list of values for loop or case",
+    "do": "begin loop body",
+    "done": "end loop body",
+    "while": "repeat loop while condition exits with status 0",
+    "until": "repeat loop until condition exits with status 0",
+    "case": "start pattern-matching conditional",
+    "esac": "end case conditional",
+    "select": "display interactive selection menu loop",
+    "function": "define a shell function",
+    "coproc": "run a command as a background coprocess"
+  },
+  "builtins": [
+    {
+      "name": "cd",
+      "shell": "posix",
+      "summary": "change the current working directory",
+      "options": [
+        { "short": ["-L"], "long": [], "arg": null, "cardinality": "none", "summary": "follow symbolic links logically" },
+        { "short": ["-P"], "long": [], "arg": null, "cardinality": "none", "summary": "resolve physical directory path without symlinks" },
+        { "short": ["-e"], "long": [], "arg": null, "cardinality": "none", "summary": "exit non-zero if current directory cannot be determined with -P" }
+      ]
+    },
+    {
+      "name": "export",
+      "shell": "posix",
+      "summary": "set export attribute for shell variables",
+      "options": [
+        { "short": ["-f"], "long": [], "arg": null, "cardinality": "none", "summary": "refer to shell functions instead of variables" },
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "remove export attribute from each name" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "print all exported variables in reusable form" }
+      ]
+    },
+    {
+      "name": "echo",
+      "shell": "posix",
+      "summary": "write arguments to standard output",
+      "options": [
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "do not output the trailing newline" },
+        { "short": ["-e"], "long": [], "arg": null, "cardinality": "none", "summary": "enable interpretation of backslash escapes" },
+        { "short": ["-E"], "long": [], "arg": null, "cardinality": "none", "summary": "disable interpretation of backslash escapes" }
+      ]
+    },
+    {
+      "name": "printf",
+      "shell": "posix",
+      "summary": "format and print data according to format string",
+      "options": [
+        { "short": ["-v"], "long": [], "arg": "VAR", "cardinality": "required", "summary": "assign formatted output to shell variable instead of stdout" }
+      ]
+    },
+    {
+      "name": "set",
+      "shell": "posix",
+      "summary": "set or unset shell options and positional parameters",
+      "options": [
+        { "short": ["-e"], "long": [], "arg": null, "cardinality": "none", "summary": "exit immediately if a command exits with non-zero status" },
+        { "short": ["-u"], "long": [], "arg": null, "cardinality": "none", "summary": "treat unset variables as an error when substituting" },
+        { "short": ["-x"], "long": [], "arg": null, "cardinality": "none", "summary": "print each command and its arguments before executing" },
+        { "short": ["-o"], "long": [], "arg": "OPT", "cardinality": "required", "summary": "enable named shell option (e.g. pipefail)" },
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "automatically export modified or created variables" },
+        { "short": ["-f"], "long": [], "arg": null, "cardinality": "none", "summary": "disable pathname expansion (globbing)" },
+        { "short": ["-v"], "long": [], "arg": null, "cardinality": "none", "summary": "print shell input lines as they are read" },
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "read commands without executing them (syntax check)" },
+        { "short": ["-C"], "long": [], "arg": null, "cardinality": "none", "summary": "prevent output redirection from overwriting existing files" }
+      ]
+    },
+    {
+      "name": "unset",
+      "shell": "posix",
+      "summary": "unset values and attributes of shell variables or functions",
+      "options": [
+        { "short": ["-v"], "long": [], "arg": null, "cardinality": "none", "summary": "treat each name as a shell variable" },
+        { "short": ["-f"], "long": [], "arg": null, "cardinality": "none", "summary": "treat each name as a shell function" }
+      ]
+    },
+    {
+      "name": "read",
+      "shell": "posix",
+      "summary": "read a line from standard input into shell variable(s)",
+      "options": [
+        { "short": ["-r"], "long": [], "arg": null, "cardinality": "none", "summary": "do not allow backslashes to escape characters" },
+        { "short": ["-p"], "long": [], "arg": "PROMPT", "cardinality": "required", "summary": "display prompt string without trailing newline before reading" },
+        { "short": ["-a"], "long": [], "arg": "ARRAY", "cardinality": "required", "summary": "assign words read into indexed array variable" },
+        { "short": ["-d"], "long": [], "arg": "DELIM", "cardinality": "required", "summary": "stop reading at first character of delimiter" },
+        { "short": ["-n"], "long": [], "arg": "NCHARS", "cardinality": "required", "summary": "return after reading NCHARS characters" },
+        { "short": ["-s"], "long": [], "arg": null, "cardinality": "none", "summary": "do not echo input coming from a terminal" },
+        { "short": ["-t"], "long": [], "arg": "TIMEOUT", "cardinality": "required", "summary": "time out and return failure after TIMEOUT seconds" },
+        { "short": ["-u"], "long": [], "arg": "FD", "cardinality": "required", "summary": "read input from file descriptor FD" }
+      ]
+    },
+    {
+      "name": "eval",
+      "shell": "posix",
+      "summary": "concatenate arguments and execute them as a shell command",
+      "options": []
+    },
+    {
+      "name": "exec",
+      "shell": "posix",
+      "summary": "replace the shell process with the given command (or redirect fds)",
+      "options": [
+        { "short": ["-a"], "long": [], "arg": "NAME", "cardinality": "required", "summary": "pass NAME as argv[0] to the executed command" },
+        { "short": ["-c"], "long": [], "arg": null, "cardinality": "none", "summary": "execute command with an empty environment" },
+        { "short": ["-l"], "long": [], "arg": null, "cardinality": "none", "summary": "place a dash at the start of argv[0] (login shell)" }
+      ]
+    },
+    {
+      "name": "source",
+      "shell": "bash",
+      "summary": "read and execute commands from file in the current shell environment",
+      "options": []
+    },
+    {
+      "name": ".",
+      "shell": "posix",
+      "summary": "read and execute commands from file in the current shell environment",
+      "options": []
+    },
+    {
+      "name": "test",
+      "shell": "posix",
+      "summary": "evaluate conditional expression and return 0 (true) or 1 (false)",
+      "options": [
+        { "short": ["-e"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists" },
+        { "short": ["-f"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is a regular file" },
+        { "short": ["-d"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is a directory" },
+        { "short": ["-L"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is a symbolic link" },
+        { "short": ["-r"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is readable" },
+        { "short": ["-w"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is writable" },
+        { "short": ["-x"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is executable" },
+        { "short": ["-s"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is non-empty" },
+        { "short": ["-z"], "long": [], "arg": "STR", "cardinality": "required", "summary": "true if string length is zero" },
+        { "short": ["-n"], "long": [], "arg": "STR", "cardinality": "required", "summary": "true if string length is non-zero" }
+      ]
+    },
+    {
+      "name": "[",
+      "shell": "posix",
+      "summary": "evaluate conditional expression (synonym for test; requires closing ])",
+      "options": [
+        { "short": ["-e"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists" },
+        { "short": ["-f"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is a regular file" },
+        { "short": ["-d"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is a directory" },
+        { "short": ["-L"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is a symbolic link" },
+        { "short": ["-r"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is readable" },
+        { "short": ["-w"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is writable" },
+        { "short": ["-x"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is executable" },
+        { "short": ["-s"], "long": [], "arg": "PATH", "cardinality": "required", "summary": "true if file exists and is non-empty" },
+        { "short": ["-z"], "long": [], "arg": "STR", "cardinality": "required", "summary": "true if string length is zero" },
+        { "short": ["-n"], "long": [], "arg": "STR", "cardinality": "required", "summary": "true if string length is non-zero" }
+      ]
+    },
+    {
+      "name": "[[",
+      "shell": "bash",
+      "summary": "evaluate extended conditional expression without word splitting",
+      "options": []
+    },
+    {
+      "name": "trap",
+      "shell": "posix",
+      "summary": "register commands to execute when signals or shell events occur",
+      "options": [
+        { "short": ["-l"], "long": [], "arg": null, "cardinality": "none", "summary": "list signal names and numbers" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "display current trap commands" }
+      ]
+    },
+    {
+      "name": "alias",
+      "shell": "posix",
+      "summary": "define or display command aliases",
+      "options": [
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "print all defined aliases in reusable form" }
+      ]
+    },
+    {
+      "name": "unalias",
+      "shell": "posix",
+      "summary": "remove alias definitions",
+      "options": [
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "remove all alias definitions" }
+      ]
+    },
+    {
+      "name": "local",
+      "shell": "bash",
+      "summary": "declare variables scoped to the current function",
+      "options": [
+        { "short": ["-r"], "long": [], "arg": null, "cardinality": "none", "summary": "make local variable read-only" },
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "declare local indexed array" },
+        { "short": ["-A"], "long": [], "arg": null, "cardinality": "none", "summary": "declare local associative array" }
+      ]
+    },
+    {
+      "name": "declare",
+      "shell": "bash",
+      "summary": "set variable values and attributes",
+      "options": [
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "declare indexed array variable" },
+        { "short": ["-A"], "long": [], "arg": null, "cardinality": "none", "summary": "declare associative array variable" },
+        { "short": ["-i"], "long": [], "arg": null, "cardinality": "none", "summary": "give variable integer attribute" },
+        { "short": ["-r"], "long": [], "arg": null, "cardinality": "none", "summary": "make variable read-only" },
+        { "short": ["-x"], "long": [], "arg": null, "cardinality": "none", "summary": "export variable to child processes" },
+        { "short": ["-g"], "long": [], "arg": null, "cardinality": "none", "summary": "create global variable even inside a function" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "display variable attributes and values" }
+      ]
+    },
+    {
+      "name": "typeset",
+      "shell": "bash",
+      "summary": "set variable values and attributes (synonym for declare)",
+      "options": []
+    },
+    {
+      "name": "readonly",
+      "shell": "posix",
+      "summary": "mark shell variables or functions as unchangeable",
+      "options": [
+        { "short": ["-f"], "long": [], "arg": null, "cardinality": "none", "summary": "refer to shell functions" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "print all read-only variables" }
+      ]
+    },
+    {
+      "name": "return",
+      "shell": "posix",
+      "summary": "return from a shell function or sourced script with status code",
+      "options": []
+    },
+    {
+      "name": "exit",
+      "shell": "posix",
+      "summary": "terminate the shell with the specified exit status",
+      "options": []
+    },
+    {
+      "name": "break",
+      "shell": "posix",
+      "summary": "exit from enclosing for, while, until, or select loop",
+      "options": []
+    },
+    {
+      "name": "continue",
+      "shell": "posix",
+      "summary": "skip to the next iteration of enclosing loop",
+      "options": []
+    },
+    {
+      "name": "shift",
+      "shell": "posix",
+      "summary": "shift positional parameters left by N (default 1)",
+      "options": []
+    },
+    {
+      "name": "pwd",
+      "shell": "posix",
+      "summary": "print the current working directory pathname",
+      "options": [
+        { "short": ["-L"], "long": [], "arg": null, "cardinality": "none", "summary": "print logical path (preserving symlinks)" },
+        { "short": ["-P"], "long": [], "arg": null, "cardinality": "none", "summary": "print physical path (resolving symlinks)" }
+      ]
+    },
+    {
+      "name": "umask",
+      "shell": "posix",
+      "summary": "display or set default file-creation permission mask",
+      "options": [
+        { "short": ["-S"], "long": [], "arg": null, "cardinality": "none", "summary": "display mask in symbolic form" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "output in reusable command form" }
+      ]
+    },
+    {
+      "name": "ulimit",
+      "shell": "posix",
+      "summary": "display or modify shell process resource limits",
+      "options": [
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "report all current resource limits" },
+        { "short": ["-n"], "long": [], "arg": "LIMIT", "cardinality": "optional", "summary": "maximum number of open file descriptors" },
+        { "short": ["-H"], "long": [], "arg": null, "cardinality": "none", "summary": "use hard resource limit" },
+        { "short": ["-S"], "long": [], "arg": null, "cardinality": "none", "summary": "use soft resource limit" }
+      ]
+    },
+    {
+      "name": "wait",
+      "shell": "posix",
+      "summary": "wait for background job(s) or PID(s) to finish and return exit status",
+      "options": [
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "wait for the next single job to finish" }
+      ]
+    },
+    {
+      "name": "kill",
+      "shell": "posix",
+      "summary": "send a signal to a process or job",
+      "options": [
+        { "short": ["-l"], "long": [], "arg": null, "cardinality": "none", "summary": "list signal names" },
+        { "short": ["-s"], "long": [], "arg": "SIG", "cardinality": "required", "summary": "specify signal name or number to send" }
+      ]
+    },
+    {
+      "name": "jobs",
+      "shell": "posix",
+      "summary": "list active background jobs in the current shell",
+      "options": [
+        { "short": ["-l"], "long": [], "arg": null, "cardinality": "none", "summary": "include process IDs alongside job info" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "list process IDs only" }
+      ]
+    },
+    {
+      "name": "fg",
+      "shell": "posix",
+      "summary": "resume a background job in the foreground",
+      "options": []
+    },
+    {
+      "name": "bg",
+      "shell": "posix",
+      "summary": "resume a suspended job in the background",
+      "options": []
+    },
+    {
+      "name": "true",
+      "shell": "posix",
+      "summary": "do nothing and return exit status 0 (success)",
+      "options": []
+    },
+    {
+      "name": "false",
+      "shell": "posix",
+      "summary": "do nothing and return exit status 1 (failure)",
+      "options": []
+    },
+    {
+      "name": ":",
+      "shell": "posix",
+      "summary": "null command: expand arguments and return exit status 0",
+      "options": []
+    },
+    {
+      "name": "type",
+      "shell": "posix",
+      "summary": "describe how each command name would be interpreted by the shell",
+      "options": [
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "display all locations containing an executable or definition" },
+        { "short": ["-t"], "long": [], "arg": null, "cardinality": "none", "summary": "print single word type (alias, builtin, file, function, keyword)" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "print path to executable file if found" }
+      ]
+    },
+    {
+      "name": "command",
+      "shell": "posix",
+      "summary": "execute command bypassing shell functions and aliases",
+      "options": [
+        { "short": ["-v"], "long": [], "arg": null, "cardinality": "none", "summary": "print a single-word description or path of the command" },
+        { "short": ["-V"], "long": [], "arg": null, "cardinality": "none", "summary": "print a verbose description of the command" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "search using a default POSIX PATH value" }
+      ]
+    },
+    {
+      "name": "builtin",
+      "shell": "bash",
+      "summary": "execute a shell builtin, bypassing functions with the same name",
+      "options": []
+    },
+    {
+      "name": "hash",
+      "shell": "posix",
+      "summary": "remember or display cached command path lookups",
+      "options": [
+        { "short": ["-r"], "long": [], "arg": null, "cardinality": "none", "summary": "forget all remembered command locations" },
+        { "short": ["-d"], "long": [], "arg": null, "cardinality": "none", "summary": "forget remembered location for each named command" }
+      ]
+    },
+    {
+      "name": "shopt",
+      "shell": "bash",
+      "summary": "toggle Bash-specific shell behavior options",
+      "options": [
+        { "short": ["-s"], "long": [], "arg": null, "cardinality": "none", "summary": "enable (set) each named option" },
+        { "short": ["-u"], "long": [], "arg": null, "cardinality": "none", "summary": "disable (unset) each named option" },
+        { "short": ["-q"], "long": [], "arg": null, "cardinality": "none", "summary": "quiet mode: indicate status via exit code only" }
+      ]
+    },
+    {
+      "name": "pushd",
+      "shell": "bash",
+      "summary": "push directory onto the directory stack and cd into it",
+      "options": [
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "suppress changing directory; modify stack only" }
+      ]
+    },
+    {
+      "name": "popd",
+      "shell": "bash",
+      "summary": "remove directory from the stack and cd to the new top entry",
+      "options": [
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "suppress changing directory; modify stack only" }
+      ]
+    },
+    {
+      "name": "dirs",
+      "shell": "bash",
+      "summary": "display the list of currently remembered directories",
+      "options": [
+        { "short": ["-c"], "long": [], "arg": null, "cardinality": "none", "summary": "clear the directory stack" },
+        { "short": ["-v"], "long": [], "arg": null, "cardinality": "none", "summary": "print one entry per line with stack index" }
+      ]
+    },
+    {
+      "name": "getopts",
+      "shell": "posix",
+      "summary": "parse positional parameters as short options in shell scripts",
+      "options": []
+    },
+    {
+      "name": "let",
+      "shell": "bash",
+      "summary": "evaluate arithmetic expressions in the shell",
+      "options": []
+    },
+    {
+      "name": "history",
+      "shell": "bash",
+      "summary": "display or manipulate the command history list",
+      "options": [
+        { "short": ["-c"], "long": [], "arg": null, "cardinality": "none", "summary": "clear the history list" },
+        { "short": ["-d"], "long": [], "arg": "OFFSET", "cardinality": "required", "summary": "delete history entry at offset" },
+        { "short": ["-r"], "long": [], "arg": null, "cardinality": "none", "summary": "read history file and append to list" },
+        { "short": ["-w"], "long": [], "arg": null, "cardinality": "none", "summary": "write current history to history file" }
+      ]
+    },
+    {
+      "name": "mapfile",
+      "shell": "bash",
+      "summary": "read lines from stdin into an indexed array variable",
+      "options": [
+        { "short": ["-t"], "long": [], "arg": null, "cardinality": "none", "summary": "strip trailing delimiter (newline) from each line" },
+        { "short": ["-d"], "long": [], "arg": "DELIM", "cardinality": "required", "summary": "use DELIM to terminate each line instead of newline" },
+        { "short": ["-n"], "long": [], "arg": "COUNT", "cardinality": "required", "summary": "copy at most COUNT lines" }
+      ]
+    },
+    {
+      "name": "readarray",
+      "shell": "bash",
+      "summary": "read lines from stdin into an indexed array (synonym for mapfile)",
+      "options": [
+        { "short": ["-t"], "long": [], "arg": null, "cardinality": "none", "summary": "strip trailing delimiter (newline) from each line" }
+      ]
+    },
+    {
+      "name": "times",
+      "shell": "posix",
+      "summary": "print accumulated user and system CPU times for shell and children",
+      "options": []
+    }
+  ]
+}

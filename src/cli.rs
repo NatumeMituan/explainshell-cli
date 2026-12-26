@@ -1,0 +1,276 @@
+use std::fs;
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use clap_complete::Shell;
+use directories::ProjectDirs;
+use serde::Deserialize;
+
+use crate::extractor::help::HelpFallbackPolicy;
+use crate::render::{ColorPolicy, OutputFormat};
+use crate::resolver::SourceMode;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "explainshell",
+    version,
+    about = "Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance"
+)]
+pub struct Cli {
+    /// Output format
+    #[arg(long, value_enum, global = true)]
+    pub format: Option<FormatArg>,
+
+    /// Color output policy (respects NO_COLOR in auto mode)
+    #[arg(long, value_enum, default_value_t = ColorArg::Auto, global = true)]
+    pub color: ColorArg,
+
+    /// Target terminal column width override
+    #[arg(long, global = true)]
+    pub width: Option<usize>,
+
+    /// Documentation source resolution mode
+    #[arg(long, value_enum, default_value_t = SourceArg::Auto, global = true)]
+    pub source: SourceArg,
+
+    /// Pin or prioritize a specific installed corpus pack (e.g. ubuntu-24.04)
+    #[arg(long, global = true)]
+    pub corpus: Option<String>,
+
+    /// Policy for safe --help subprocess probing when local manpage is missing
+    #[arg(long, value_enum, global = true)]
+    pub help_fallback: Option<HelpFallbackArg>,
+
+    /// Show full option descriptions instead of concise single-line summaries
+    #[arg(long, global = true)]
+    pub full: bool,
+
+    /// Bypass reading from the local JSON cache for this run
+    #[arg(long, global = true)]
+    pub no_cache: bool,
+
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+
+    /// Shell command string to explain, `-` to read from stdin, or `-- <cmd> <args...>`
+    #[arg(trailing_var_arg = true)]
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum FormatArg {
+    Auto,
+    Diagram,
+    Plain,
+    Json,
+}
+
+impl From<FormatArg> for OutputFormat {
+    fn from(v: FormatArg) -> Self {
+        match v {
+            FormatArg::Auto => Self::Auto,
+            FormatArg::Diagram => Self::Diagram,
+            FormatArg::Plain => Self::Plain,
+            FormatArg::Json => Self::Json,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
+
+impl From<ColorArg> for ColorPolicy {
+    fn from(v: ColorArg) -> Self {
+        match v {
+            ColorArg::Auto => Self::Auto,
+            ColorArg::Always => Self::Always,
+            ColorArg::Never => Self::Never,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum SourceArg {
+    Auto,
+    Local,
+    Corpus,
+}
+
+impl From<SourceArg> for SourceMode {
+    fn from(v: SourceArg) -> Self {
+        match v {
+            SourceArg::Auto => Self::Auto,
+            SourceArg::Local => Self::Local,
+            SourceArg::Corpus => Self::Corpus,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum HelpFallbackArg {
+    Auto,
+    Always,
+    Never,
+}
+
+impl From<HelpFallbackArg> for HelpFallbackPolicy {
+    fn from(v: HelpFallbackArg) -> Self {
+        match v {
+            HelpFallbackArg::Auto => Self::Auto,
+            HelpFallbackArg::Always => Self::Always,
+            HelpFallbackArg::Never => Self::Never,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Commands {
+    /// Manage offline SQLite manpage corpus packs
+    Corpus {
+        #[command(subcommand)]
+        action: CorpusAction,
+    },
+    /// Manage the flat JSON local documentation cache
+    Cache {
+        #[command(subcommand)]
+        action: CacheAction,
+    },
+    /// Generate shell completion scripts
+    Completions {
+        /// Target shell
+        shell: Shell,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CorpusAction {
+    /// Build a SQLite corpus pack from a directory of manpages or tarball
+    Build {
+        /// Directory tree or .tar/.tar.gz/.tar.xz/.tar.zst archive
+        input: PathBuf,
+        /// Corpus pack identifier (e.g. ubuntu-24.04)
+        #[arg(long)]
+        name: String,
+        /// Human-readable OS label recorded in metadata
+        #[arg(long, default_value = "Linux")]
+        os: String,
+        /// Output .db path (defaults to XDG data corpora dir/<name>.db)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Use `mandoc` when available during extraction (slower than pure-Rust roff)
+        #[arg(long)]
+        use_mandoc: bool,
+    },
+    /// Install a corpus pack (.db or .db.zst) from a local file or URL
+    Install {
+        /// Corpus pack name
+        pack: String,
+        /// Local path or HTTP(S) URL to .db / .db.zst
+        #[arg(long)]
+        from: String,
+    },
+    /// List installed corpus packs
+    List,
+    /// Show metadata for an installed corpus pack
+    Info {
+        /// Corpus pack name
+        pack: String,
+    },
+    /// Remove an installed corpus pack
+    Remove {
+        /// Corpus pack name
+        pack: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CacheAction {
+    /// Show local JSON cache entry count and size
+    Stats,
+    /// Delete all cached local JSON documentation files
+    Clear,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AppConfig {
+    #[serde(default)]
+    pub corpus_order: Vec<String>,
+    pub help_fallback: Option<String>,
+    pub default_format: Option<String>,
+    pub os_label: Option<String>,
+}
+
+impl AppConfig {
+    pub fn load(config_path: &PathBuf) -> Self {
+        fs::read_to_string(config_path)
+            .ok()
+            .and_then(|s| toml::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn effective_format(&self, cli_override: Option<FormatArg>) -> OutputFormat {
+        if let Some(f) = cli_override {
+            return f.into();
+        }
+        match self.default_format.as_deref() {
+            Some("diagram") => OutputFormat::Diagram,
+            Some("plain") => OutputFormat::Plain,
+            Some("json") => OutputFormat::Json,
+            _ => OutputFormat::Auto,
+        }
+    }
+
+    pub fn effective_help_policy(
+        &self,
+        cli_override: Option<HelpFallbackArg>,
+    ) -> HelpFallbackPolicy {
+        if let Some(p) = cli_override {
+            return p.into();
+        }
+        match self.help_fallback.as_deref() {
+            Some("always") => HelpFallbackPolicy::Always,
+            Some("never") => HelpFallbackPolicy::Never,
+            _ => HelpFallbackPolicy::Auto,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    pub config_file: PathBuf,
+    pub cache_local_dir: PathBuf,
+    pub corpora_dir: PathBuf,
+}
+
+impl AppPaths {
+    /// Resolves XDG directories explicitly (honoring `XDG_*` env vars on all platforms
+    /// including macOS), falling back to platform defaults via `directories`.
+    pub fn discover() -> Self {
+        let proj = ProjectDirs::from("", "", "explainshell-cli");
+
+        let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+            .map(|p| PathBuf::from(p).join("explainshell-cli"))
+            .or_else(|| proj.as_ref().map(|d| d.config_dir().to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from(".config/explainshell-cli"));
+
+        let cache_dir = std::env::var_os("XDG_CACHE_HOME")
+            .map(|p| PathBuf::from(p).join("explainshell-cli"))
+            .or_else(|| proj.as_ref().map(|d| d.cache_dir().to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from(".cache/explainshell-cli"));
+
+        let data_dir = std::env::var_os("XDG_DATA_HOME")
+            .map(|p| PathBuf::from(p).join("explainshell-cli"))
+            .or_else(|| proj.as_ref().map(|d| d.data_dir().to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from(".local/share/explainshell-cli"));
+
+        Self {
+            config_file: config_dir.join("config.toml"),
+            cache_local_dir: cache_dir.join("local"),
+            corpora_dir: data_dir.join("corpora"),
+        }
+    }
+}

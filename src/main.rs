@@ -1,0 +1,216 @@
+use std::io::{self, Read};
+use std::process::ExitCode;
+
+use anyhow::{anyhow, Context, Result};
+use clap::{CommandFactory, Parser};
+use clap_complete::generate;
+
+use explainshell_cli::cli::{AppConfig, AppPaths, CacheAction, Cli, Commands, CorpusAction};
+use explainshell_cli::matcher;
+use explainshell_cli::model::Explanation;
+use explainshell_cli::parser;
+use explainshell_cli::render::{detect_terminal_width, render, stdout_is_tty, RenderOptions};
+use explainshell_cli::resolver::{detect_os_label, ResolveContext, Resolver};
+use explainshell_cli::storage::corpus::{build_corpus_pack, CorpusManager};
+use explainshell_cli::storage::local_cache::LocalCache;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run() -> Result<ExitCode> {
+    let cli = Cli::parse();
+    let paths = AppPaths::discover();
+    let config = AppConfig::load(&paths.config_file);
+    let cache = LocalCache::new(paths.cache_local_dir.clone());
+    let corpus = CorpusManager::new(paths.corpora_dir.clone());
+
+    if let Some(cmd) = cli.command {
+        return match cmd {
+            Commands::Corpus { action } => {
+                handle_corpus(action, &corpus)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            Commands::Cache { action } => {
+                handle_cache(action, &cache)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            Commands::Completions { shell } => {
+                let mut command = Cli::command();
+                generate(shell, &mut command, "explainshell", &mut io::stdout());
+                Ok(ExitCode::SUCCESS)
+            }
+        };
+    }
+
+    let input = read_input_command(&cli.args)?;
+    if input.trim().is_empty() {
+        return Err(anyhow!(
+            "no command provided. Usage: explainshell \"<command>\" (or pipe via `explainshell -`)"
+        ));
+    }
+
+    let parsed = match parser::parse_command_line(&input) {
+        Ok(p) => p,
+        Err(syn_err) => {
+            eprint!("{}", syn_err.format_diagnostic());
+            return Ok(ExitCode::from(2));
+        }
+    };
+
+    let os_label = config.os_label.clone().unwrap_or_else(detect_os_label);
+
+    let ctx = ResolveContext {
+        source_mode: cli.source.into(),
+        pinned_corpus: cli.corpus,
+        corpus_order: config.corpus_order.clone(),
+        help_policy: config.effective_help_policy(cli.help_fallback),
+        use_cache: !cli.no_cache,
+        os_label,
+    };
+
+    let resolver = Resolver::new(cache, corpus);
+    let (spans, hints) = matcher::match_input(&parsed, &input, &resolver, &ctx);
+    let explanation = Explanation::new(input, spans, hints);
+
+    let render_opts = RenderOptions {
+        format: config.effective_format(cli.format),
+        color: cli.color.into(),
+        width: detect_terminal_width(cli.width),
+        full: cli.full,
+        is_tty: stdout_is_tty(),
+    };
+
+    print!("{}", render(&explanation, render_opts));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn read_input_command(args: &[String]) -> Result<String> {
+    if args.is_empty() {
+        return Ok(String::new());
+    }
+    if args.len() == 1 && args[0] == "-" {
+        let mut buf = String::new();
+        io::stdin()
+            .read_to_string(&mut buf)
+            .context("failed to read command from stdin")?;
+        return Ok(buf.trim_end_matches(&['\r', '\n'][..]).to_string());
+    }
+    if args.len() == 1 {
+        return Ok(args[0].clone());
+    }
+    // Reconstruct a shell-safe command string from `-- <cmd> <args...>`.
+    let parts: Vec<String> = args.iter().map(|a| shell_quote_if_needed(a)).collect();
+    Ok(parts.join(" "))
+}
+
+fn shell_quote_if_needed(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+".contains(c))
+    {
+        arg.to_string()
+    } else {
+        let escaped = arg.replace('\'', "'\\''");
+        format!("'{escaped}'")
+    }
+}
+
+fn handle_corpus(action: CorpusAction, corpus: &CorpusManager) -> Result<()> {
+    match action {
+        CorpusAction::Build {
+            input,
+            name,
+            os,
+            out,
+            use_mandoc,
+        } => {
+            let dest = out.unwrap_or_else(|| corpus.pack_path(&name));
+            let is_default_dest = dest == corpus.pack_path(&name);
+            let info = build_corpus_pack(&input, &name, &os, &dest, use_mandoc)?;
+            if is_default_dest {
+                let _ = corpus.record_installed_file(&dest);
+            }
+            println!(
+                "Built corpus '{}' ({}) -> {} ({} pages, {} bytes)",
+                info.pack_name,
+                info.os_label,
+                info.path.display(),
+                info.page_count,
+                info.size_bytes
+            );
+        }
+        CorpusAction::Install { pack, from } => {
+            let info = corpus.install(&pack, &from)?;
+            println!(
+                "Installed corpus '{pack}' ({}) -> {} ({} pages, {} bytes)",
+                info.os_label,
+                info.path.display(),
+                info.page_count,
+                info.size_bytes
+            );
+        }
+        CorpusAction::List => {
+            let packs = corpus.list()?;
+            if packs.is_empty() {
+                println!("No corpus packs installed in {}", corpus.dir().display());
+            } else {
+                for p in packs {
+                    println!(
+                        "{:<20} {:<16} {:>6} pages  {:>8} KB  {}",
+                        p.pack_name,
+                        p.os_label,
+                        p.page_count,
+                        p.size_bytes / 1024,
+                        p.path.display()
+                    );
+                }
+            }
+        }
+        CorpusAction::Info { pack } => {
+            let info = corpus.info(&pack)?;
+            println!("pack_name:         {}", info.pack_name);
+            println!("os_label:          {}", info.os_label);
+            println!("schema_version:    {}", info.schema_version);
+            println!("extractor_version: {}", info.extractor_version);
+            println!("built_at:          {}", info.built_at);
+            println!("page_count:        {}", info.page_count);
+            println!("size_bytes:        {}", info.size_bytes);
+            println!("path:              {}", info.path.display());
+        }
+        CorpusAction::Remove { pack } => {
+            corpus.remove(&pack)?;
+            println!("Removed corpus '{pack}'");
+        }
+    }
+    Ok(())
+}
+
+fn handle_cache(action: CacheAction, cache: &LocalCache) -> Result<()> {
+    match action {
+        CacheAction::Stats => {
+            let stats = cache.stats()?;
+            println!(
+                "Cache dir: {}\nEntries:   {}\nSize:      {} bytes",
+                cache.dir().display(),
+                stats.entry_count,
+                stats.total_bytes
+            );
+        }
+        CacheAction::Clear => {
+            let removed = cache.clear()?;
+            println!(
+                "Cleared {removed} cached entries from {}",
+                cache.dir().display()
+            );
+        }
+    }
+    Ok(())
+}

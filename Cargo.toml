@@ -1,0 +1,45 @@
+[package]
+name = "explainshell-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance"
+repository = "https://github.com/NatumeMituan/explainshell-cli"
+keywords = ["cli", "shell", "bash", "manpage", "explainshell"]
+categories = ["command-line-utilities"]
+
+[lib]
+name = "explainshell_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "explainshell"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+brush-parser = "0.5"
+clap = { version = "4.6", features = ["derive"] }
+clap_complete = "4.6"
+directories = "6"
+flate2 = "1"
+libc = "0.2"
+owo-colors = "4"
+rayon = "1"
+regex = "1"
+rusqlite = { version = "0.34", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+toml = "0.8"
+unicode-width = "0.2"
+ureq = "3"
+xz2 = "0.1"
+zstd = "0.13"
+
+[dev-dependencies]
+assert_cmd = "2"
+insta = { version = "1", features = ["json"] }
+predicates = "3"
+tempfile = "3"

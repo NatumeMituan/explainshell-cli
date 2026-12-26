@@ -1,0 +1,15 @@
+---
+source: tests/snapshots.rs
+expression: out
+---
+systemctl restart nginx && journalctl -u nginx -f
+└───┬───┘ └──┬──┘ └─┬─┘ └┤ └───┬────┘ └──┬───┘ └┤
+    │        │      │    │     │         │      └─ Show only the most recent journal entries and continuously print new
+    │        │      │    │     │         │         entries  [corpus: ubuntu-24.04 · journalctl(1)]
+    │        │      │    │     │         └─ Show messages for the specified systemd unit (nginx)
+    │        │      │    │     │            [corpus: ubuntu-24.04 · journalctl(1)]
+    │        │      │    │     └─ query the systemd journal  [corpus: ubuntu-24.04 · journalctl(1)]
+    │        │      │    └─ run next command only if previous command succeeds (exit 0)  [shell: &&]
+    │        │      └─ operand (nginx) for systemctl  [corpus: ubuntu-24.04 · systemctl(1)]
+    │        └─ operand (restart) for systemctl  [corpus: ubuntu-24.04 · systemctl(1)]
+    └─ control the systemd system and service manager  [corpus: ubuntu-24.04 · systemctl(1)]

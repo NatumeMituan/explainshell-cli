@@ -1,0 +1,28 @@
+.Dd March 1, 2024
+.Dt FIND 1
+.Os macOS 15
+.Sh NAME
+.Nm find
+.Nd walk a file hierarchy
+.Sh DESCRIPTION
+Recursively descends the directory tree for each path listed, evaluating an expression.
+.Bl -tag -width Ds
+.It Fl name Ar pattern
+True if the last component of the pathname matches pattern.
+.It Fl iname Ar pattern
+Like -name, but the match is case insensitive.
+.It Fl type Ar t
+True if the file is of the specified type (f, d, l).
+.It Fl mtime Ar n
+True if file modification time matches n days ago.
+.It Fl maxdepth Ar n
+Descend at most n directory levels below the starting points.
+.It Fl empty
+True if the current file or directory is empty.
+.It Fl delete
+Delete found files and/or directories.
+.It Fl print0
+Print pathname followed by an ASCII NUL character.
+.It Fl exec Ar utility
+Execute the utility for each matched file.
+.El

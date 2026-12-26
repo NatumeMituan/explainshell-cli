@@ -1,0 +1,9 @@
+---
+source: tests/snapshots.rs
+expression: out
+---
+git commit -am 'initial'
+
+  git commit    record changes to the repository                      [corpus: ubuntu-24.04 · git-commit(1)]
+  -a            Tell the command to automatically stage files that have been modified and…  [corpus: ubuntu-24.04 · git-commit(1)]
+  -m 'initial'  Use the given msg as the commit message (initial)     [corpus: ubuntu-24.04 · git-commit(1)]

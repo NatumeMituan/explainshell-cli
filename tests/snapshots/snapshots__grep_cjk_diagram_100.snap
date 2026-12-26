@@ -1,0 +1,11 @@
+---
+source: tests/snapshots.rs
+expression: out
+---
+grep -rn 日本語 src/
+└┬─┘  ││ └─┬──┘ └┬─┘
+ │    ││   │     └─ operand (src/) for grep  [corpus: ubuntu-24.04 · grep(1)]
+ │    ││   └─ operand (日本語) for grep  [corpus: ubuntu-24.04 · grep(1)]
+ │    │└─ Prefix each line of output with the 1-based line number  [corpus: ubuntu-24.04 · grep(1)]
+ │    └─ Read all files under each directory recursively  [corpus: ubuntu-24.04 · grep(1)]
+ └─ print lines that match patterns  [corpus: ubuntu-24.04 · grep(1)]

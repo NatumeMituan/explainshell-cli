@@ -1,0 +1,43 @@
+name: Build Corpus Pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      pack_name:
+        description: "Corpus pack name (e.g. ubuntu-24.04)"
+        required: true
+        default: "ubuntu-24.04"
+      os_label:
+        description: "Human-readable OS label"
+        required: true
+        default: "Ubuntu 24.04"
+
+jobs:
+  build-corpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install common manpage packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            manpages manpages-posix coreutils util-linux systemd iproute2 \
+            iptables curl wget git tar gzip sed grep gawk findutils rsync \
+            openssh-client procps zstd
+      - name: Build explainshell release binary
+        run: cargo build --release
+      - name: Build compressed SQLite corpus pack
+        run: |
+          mkdir -p dist
+          ./target/release/explainshell corpus build /usr/share/man \
+            --name "${{ inputs.pack_name }}" \
+            --os "${{ inputs.os_label }}" \
+            --out "dist/${{ inputs.pack_name }}.db"
+          zstd -19 --rm "dist/${{ inputs.pack_name }}.db" -o "dist/${{ inputs.pack_name }}.db.zst"
+          (cd dist && sha256sum "${{ inputs.pack_name }}.db.zst" > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corpus-${{ inputs.pack_name }}
+          path: dist/*

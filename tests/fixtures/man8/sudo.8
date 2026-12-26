@@ -1,0 +1,20 @@
+.Dd March 1, 2024
+.Dt SUDO 8
+.Os macOS 15
+.Sh NAME
+.Nm sudo
+.Nd execute a command as another user
+.Sh DESCRIPTION
+Allows a permitted user to execute a command as the superuser or another user.
+.Bl -tag -width Ds
+.It Fl u Ar user
+Run the command as a user other than the default target user.
+.It Fl g Ar group
+Run the command with the primary group set to group.
+.It Fl E
+Preserve the user's existing environment variables.
+.It Fl H
+Set the HOME environment variable to the target user's home directory.
+.It Fl n
+Avoid prompting the user for input of any kind (non-interactive).
+.El
