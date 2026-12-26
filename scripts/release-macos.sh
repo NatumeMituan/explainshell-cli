@@ -4,12 +4,12 @@
 # draft for <version-tag>, and triggers release-finalize.yml (or finalizes locally).
 #
 # Usage:
-#   scripts/release-macos.sh <version-tag> [--no-publish] [--local-finalize]
+#   scripts/release-macos.sh <version-tag> [--no-publish] [--local-finalize] [--force]
 
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <version-tag> [--no-publish] [--local-finalize]" >&2
+    echo "Usage: $0 <version-tag> [--no-publish] [--local-finalize] [--force]" >&2
     exit 1
 fi
 
@@ -18,6 +18,7 @@ shift
 
 NO_PUBLISH=0
 LOCAL_FINALIZE=0
+FORCE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --no-publish)
@@ -26,6 +27,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --local-finalize)
             LOCAL_FINALIZE=1
+            shift
+            ;;
+        --force)
+            FORCE=1
             shift
             ;;
         *)
@@ -51,6 +56,14 @@ CARGO_VERSION="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
 if [[ "$CARGO_VERSION" != "$VERSION" ]]; then
     echo "error: Cargo.toml version (${CARGO_VERSION}) does not match tag version (${VERSION})" >&2
     exit 1
+fi
+
+if [[ "$FORCE" -ne 1 ]] && gh release view "$TAG" >/dev/null 2>&1; then
+    IS_DRAFT="$(gh release view "$TAG" --json isDraft --jq '.isDraft')"
+    if [[ "$IS_DRAFT" == "false" ]]; then
+        echo "error: release ${TAG} is already published; cut a new patch version instead or pass --force to overwrite." >&2
+        exit 1
+    fi
 fi
 
 echo "Ensuring macOS Rust targets are installed..."
@@ -94,9 +107,17 @@ if [[ "$NO_PUBLISH" -eq 1 ]]; then
 fi
 
 if [[ "$LOCAL_FINALIZE" -eq 1 ]]; then
-    "${SCRIPT_DIR}/finalize-release.sh" "$TAG" --if-complete
+    if [[ "$FORCE" -eq 1 ]]; then
+        "${SCRIPT_DIR}/finalize-release.sh" "$TAG" --if-complete --force
+    else
+        "${SCRIPT_DIR}/finalize-release.sh" "$TAG" --if-complete
+    fi
 else
     echo "Triggering release-finalize.yml for ${TAG}..."
-    gh workflow run release-finalize.yml -f tag="$TAG"
+    if [[ "$FORCE" -eq 1 ]]; then
+        gh workflow run release-finalize.yml -f tag="$TAG" -f force=true
+    else
+        gh workflow run release-finalize.yml -f tag="$TAG"
+    fi
     echo "Done! Monitor with: gh run list --workflow release-finalize.yml"
 fi

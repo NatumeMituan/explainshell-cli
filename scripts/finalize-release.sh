@@ -5,25 +5,36 @@
 # when HOMEBREW_TAP_TOKEN is configured.
 #
 # Usage:
-#   scripts/finalize-release.sh <version-tag> [--if-complete]
+#   scripts/finalize-release.sh <version-tag> [--if-complete] [--force]
 
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "Usage: $0 <version-tag> [--if-complete]" >&2
+if [[ $# -lt 1 ]]; then
+    echo "Usage: $0 <version-tag> [--if-complete] [--force]" >&2
     exit 1
 fi
 
 RAW_TAG="$1"
+shift
+
 IF_COMPLETE=0
-if [[ $# -eq 2 ]]; then
-    if [[ "$2" == "--if-complete" ]]; then
-        IF_COMPLETE=1
-    else
-        echo "error: unknown flag '$2' (expected --if-complete)" >&2
-        exit 1
-    fi
-fi
+FORCE=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --if-complete)
+            IF_COMPLETE=1
+            shift
+            ;;
+        --force)
+            FORCE=1
+            shift
+            ;;
+        *)
+            echo "error: unknown flag '$1' (expected --if-complete or --force)" >&2
+            exit 1
+            ;;
+    esac
+done
 
 TAG="v${RAW_TAG#v}"
 VERSION="${TAG#v}"
@@ -44,6 +55,11 @@ command -v jq >/dev/null 2>&1 || { echo "error: jq is required" >&2; exit 1; }
 RELEASE_JSON="$(gh release view "$TAG" --json isDraft,assets)"
 IS_DRAFT="$(printf '%s' "$RELEASE_JSON" | jq -r '.isDraft')"
 ASSETS_LIST="$(printf '%s' "$RELEASE_JSON" | jq -r '.assets[].name')"
+
+if [[ "$IS_DRAFT" != "true" && "$FORCE" -ne 1 ]]; then
+    echo "error: release ${TAG} is already published; cut a new patch version instead or pass --force to overwrite." >&2
+    exit 1
+fi
 
 MISSING=()
 for target in "${TARGETS[@]}"; do

@@ -7,6 +7,11 @@ on:
         description: "Release tag to finalize (e.g. v0.1.0)"
         required: true
         type: string
+      force:
+        description: "Allow overwriting assets on an already-published release"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -25,4 +30,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: ./scripts/finalize-release.sh "${{ inputs.tag }}"
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE" = "true" ]; then
+            ./scripts/finalize-release.sh "${{ inputs.tag }}" --force
+          else
+            ./scripts/finalize-release.sh "${{ inputs.tag }}"
+          fi

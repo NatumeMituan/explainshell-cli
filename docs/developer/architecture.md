@@ -73,9 +73,9 @@ explainshell-cli/
 ├── .github/workflows/
 │   ├── ci.yml                      # Push/PR CI on ubuntu-latest (fmt, clippy, test)
 │   ├── ci-macos.yml                # On-demand & tag CI on macos-latest
-│   ├── release-plz.yml             # Push-to-main: Release PR, CHANGELOG.md, Draft release + calls platform builds
-│   ├── release-linux.yml           # Static musl Linux builds + draft upload (workflow_call / dispatch)
-│   ├── release-macos.yml           # ARM64 + Intel macOS builds + draft upload (workflow_call / dispatch)
+│   ├── release-plz.yml             # Push-to-main: Release PR, CHANGELOG.md, Draft release + dispatches platform builds
+│   ├── release-linux.yml           # Static musl Linux builds + draft upload (workflow_dispatch, protects published)
+│   ├── release-macos.yml           # ARM64 + Intel macOS builds + draft upload (workflow_dispatch, protects published)
 │   └── release-finalize.yml        # Manual finalize trigger (used by local Mac fallback)
 ├── Cargo.toml
 ├── release-plz.toml                # release-plz config (git-only, draft releases, CHANGELOG.md)

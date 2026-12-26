@@ -9,7 +9,7 @@
 - `aarch64-apple-darwin` (Apple Silicon; built on `macos-latest` or locally)
 - `x86_64-apple-darwin` (Intel Mac; built on `macos-latest` or locally)
 
-Because Linux and macOS run in separate workflows, a slow or queued GitHub macOS runner never blocks Linux builds, and the release remains in **Draft** until all four target tarballs and `.sha256` files are uploaded.
+Because Linux and macOS run as separate `workflow_dispatch` workflows, each appears in its own dedicated Actions tab, a slow or queued GitHub macOS runner never blocks Linux builds, and the release remains in **Draft** until all four target tarballs and `.sha256` files are uploaded.
 
 ## Automated release flow (`release-plz`)
 
@@ -18,14 +18,18 @@ Configured via [`release-plz.toml`](../../release-plz.toml) and [`.github/workfl
 1. Push Conventional Commits (`feat:`, `fix:`, etc.) to `main`.
 2. `release-plz-pr` opens or updates a **Release PR** that bumps `version` in `Cargo.toml` / `Cargo.lock` and updates `CHANGELOG.md` via `git-cliff`.
    - `man/explain.1`'s `.TH` header version does **not** need manual bumping: `build.rs` stamps it automatically from `CARGO_PKG_VERSION` into `$OUT_DIR/explain.1` (embedded by `explain manpage` and `explain setup`, and packaged into release tarballs by `scripts/package-release.sh`).
+   - When the `release-plz` GitHub App secrets are configured, `CI` runs automatically on every Release PR (no `action_required` approval gate).
 3. Merge the Release PR when you are ready to release.
 4. `release-plz-release` creates the `vX.Y.Z` tag and a **Draft** GitHub Release pre-populated with the `CHANGELOG.md` notes (`git_only = true`, `release_always = false`, `git_release_draft = true`).
-5. `release-plz.yml` then calls `release-linux.yml` and `release-macos.yml` in parallel via **`workflow_call`** — so no extra PAT is required for `GITHUB_TOKEN`-created tags to trigger binary builds.
+5. `release-plz-release` dispatches `release-linux.yml` and `release-macos.yml` in parallel via `gh workflow run`, so each platform appears in its own dedicated Actions tab (and stray manual `git tag` pushes never trigger builds).
 6. Whichever platform job finishes second runs `scripts/finalize-release.sh vX.Y.Z --if-complete`, generates `SHA256SUMS.txt` and `explainshell-cli.rb`, uploads both, flips the Draft release to **Published**, and pushes to `NatumeMituan/homebrew-tap` via `HOMEBREW_TAP_DEPLOY_KEY` (or `HOMEBREW_TAP_TOKEN`).
 
-### Manual retries
+### Published-release immutability & manual retries
 
-Merging a `release-plz` Release PR is the sole release trigger (there is no `on: push: tags` trigger, preventing unchangelogged tags or duplicate builds). If a platform job fails or needs a rerun for an existing tag, trigger `release-linux.yml` or `release-macos.yml` manually via **Actions → Run workflow** (`workflow_dispatch`) or `gh workflow run release-linux.yml -f tag=v0.2.0`.
+Merging a `release-plz` Release PR is the sole automated release trigger (there is no `on: push: tags` trigger). Once a release is **Published**, `scripts/finalize-release.sh`, `scripts/release-macos.sh`, and all three release workflows refuse to overwrite its assets by default so cached SHA-256 checksums stay valid.
+
+- To retry a platform job on a **Draft** release, run `release-linux.yml` or `release-macos.yml` via **Actions → Run workflow** (`workflow_dispatch`) or `gh workflow run release-linux.yml -f tag=v0.2.0`.
+- To deliberately overwrite an already-published release (prefer cutting a new patch version instead), pass `force=true` (`-f force=true`) or `--force` to the script.
 
 ## Local macOS fallback (when GitHub macOS runners are queued)
 
@@ -43,6 +47,7 @@ Useful flags for `scripts/release-macos.sh`:
 
 - `--no-publish` — upload macOS assets only without triggering finalization.
 - `--local-finalize` — run `scripts/finalize-release.sh v0.2.0 --if-complete` directly on your machine instead of dispatching `release-finalize.yml` (set `HOMEBREW_TAP_DEPLOY_KEY` or `HOMEBREW_TAP_TOKEN` if you also want it to push to the tap).
+- `--force` — allow overwriting assets on an already-published release.
 
 ## Archive layout
 
@@ -64,6 +69,29 @@ explain-vX.Y.Z-<target>/
 ```
 
 This layout is consumed identically by `install.sh`, the Homebrew formula, and `cargo-binstall` (`[package.metadata.binstall]` in `Cargo.toml`).
+
+## One-time GitHub App setup (`release-plz`)
+
+Without a GitHub App token, `release-plz.yml` falls back to `GITHUB_TOKEN`, which causes Release PRs to show `action_required` on `CI` and cannot dispatch downstream workflows via `gh workflow run`. A personal GitHub App mints short-lived tokens via `actions/create-github-app-token@v3` and never expires:
+
+1. Create a GitHub App at **Settings → Developer settings → GitHub Apps → New GitHub App**:
+   - **GitHub App name:** e.g. `explainshell-release-bot` (must be globally unique)
+   - **Homepage URL:** `https://github.com/NatumeMituan/explainshell-cli`
+   - **Webhook → Active:** **uncheck**
+   - **Repository permissions:**
+     - **Actions:** Read and write
+     - **Contents:** Read and write
+     - **Pull requests:** Read and write
+     - *(Metadata is auto-selected read-only)*
+   - **Where can this GitHub App be installed?:** Only on this account
+2. Copy the app's **Client ID** (not the numeric App ID), then scroll down and click **Generate a private key** (downloads a `.pem` file).
+3. Click **Install App** in the left sidebar and install it on **Only select repositories → `NatumeMituan/explainshell-cli`**.
+4. Save both values on `NatumeMituan/explainshell-cli`:
+   ```sh
+   gh secret set RELEASE_PLZ_APP_CLIENT_ID -R NatumeMituan/explainshell-cli
+   gh secret set RELEASE_PLZ_APP_PRIVATE_KEY -R NatumeMituan/explainshell-cli < path/to/private-key.pem
+   rm path/to/private-key.pem
+   ```
 
 ## One-time Homebrew tap setup
 

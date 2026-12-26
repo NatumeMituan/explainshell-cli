@@ -13,6 +13,7 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   release-plz-pr:
@@ -25,19 +26,36 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Check GitHub App secrets
+        id: check-app
+        env:
+          APP_CLIENT_ID: ${{ secrets.RELEASE_PLZ_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_CLIENT_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate GitHub App token
+        id: app-token
+        if: steps.check-app.outputs.enabled == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_PLZ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
+
       - name: Run release-plz release-pr
         uses: release-plz/action@v0.5
         with:
           command: release-pr
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
 
   release-plz-release:
     name: Release-plz Release
     runs-on: ubuntu-latest
-    outputs:
-      releases_created: ${{ steps.release.outputs.releases_created }}
-      tag: ${{ steps.extract-tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -45,35 +63,43 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Check GitHub App secrets
+        id: check-app
+        env:
+          APP_CLIENT_ID: ${{ secrets.RELEASE_PLZ_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_CLIENT_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate GitHub App token
+        id: app-token
+        if: steps.check-app.outputs.enabled == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_PLZ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
+
       - name: Run release-plz release
         id: release
         uses: release-plz/action@v0.5
         with:
           command: release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
 
-      - name: Extract created release tag
-        id: extract-tag
+      - name: Dispatch Linux and macOS release workflows
         if: steps.release.outputs.releases_created == 'true'
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           RELEASES_JSON: ${{ steps.release.outputs.releases }}
         run: |
           TAG="$(printf '%s' "$RELEASES_JSON" | jq -r '.[0].tag // empty')"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-  release-linux:
-    needs: release-plz-release
-    if: needs.release-plz-release.outputs.releases_created == 'true' && needs.release-plz-release.outputs.tag != ''
-    uses: ./.github/workflows/release-linux.yml
-    with:
-      tag: ${{ needs.release-plz-release.outputs.tag }}
-    secrets: inherit
-
-  release-macos:
-    needs: release-plz-release
-    if: needs.release-plz-release.outputs.releases_created == 'true' && needs.release-plz-release.outputs.tag != ''
-    uses: ./.github/workflows/release-macos.yml
-    with:
-      tag: ${{ needs.release-plz-release.outputs.tag }}
-    secrets: inherit
+          if [ -n "$TAG" ]; then
+            gh workflow run release-linux.yml -f tag="$TAG"
+            gh workflow run release-macos.yml -f tag="$TAG"
+            echo "Dispatched release-linux.yml and release-macos.yml for ${TAG}"
+          fi
