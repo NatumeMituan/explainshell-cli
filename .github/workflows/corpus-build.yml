@@ -16,7 +16,7 @@ jobs:
   build-corpus:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install common manpage packages
@@ -37,7 +37,7 @@ jobs:
             --out "dist/${{ inputs.pack_name }}.db"
           zstd -19 --rm "dist/${{ inputs.pack_name }}.db" -o "dist/${{ inputs.pack_name }}.db.zst"
           (cd dist && sha256sum "${{ inputs.pack_name }}.db.zst" > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: corpus-${{ inputs.pack_name }}
           path: dist/*

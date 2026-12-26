@@ -2,7 +2,7 @@
 name = "explainshell-cli"
 version = "0.1.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 description = "Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance"
 repository = "https://github.com/NatumeMituan/explainshell-cli"
 keywords = ["cli", "shell", "bash", "manpage", "explainshell"]

@@ -3,7 +3,7 @@
 **Status:** Draft v1  
 **Target Language:** Rust  
 **Binary Name:** `explainshell`  
-**License (planned):** MIT / Apache-2.0
+**License:** MIT
 
 ---
 
