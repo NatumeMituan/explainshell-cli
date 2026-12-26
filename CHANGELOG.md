@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0](https://github.com/NatumeMituan/explainshell-cli/releases/tag/v0.1.0) - 2026-12-26
+
+### Added
+
+- add explain setup, installer, and automated release pipeline
+- auto-fingerprint caches, split remote raw/parsed, and add corpus rebuild
+- add explain(1) manpage and manpage subcommand
+- rename CLI command from explainshell to explain
+- add OS-aware remote manpage fetch (--os, --offline) and corpus fetch
+- implement explainshell-cli with local-first cascade, SQLite corpus packs, and Unicode diagram renderer
+
+### Fixed
+
+- parse single-space mandoc .TP options
+
+### Other
+
+- remove explainshell.com from project descriptions
+- sync remaining references for fingerprint caches, manpage, and corpus rebuild
+- add DeepWiki badge
+- add user and developer guides, rewrite README, and add rustdoc comments
+- rewrite design docs into concise DESIGN.md and modular docs/ suite
+- refine DESIGN.md to reflect as-built v0.1.0 architecture and status
+- simplify to MIT license, keep push CI fast on Linux, and upgrade actions to Node 24
