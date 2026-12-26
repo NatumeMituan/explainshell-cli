@@ -20,7 +20,7 @@ use crate::resolver::SourceMode;
 #[command(
     name = "explain",
     version,
-    about = "Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance"
+    about = "Fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance"
 )]
 pub struct Cli {
     /// Output format

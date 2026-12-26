@@ -1,4 +1,4 @@
-//! Fast, offline-first CLI counterpart to explainshell.com with explicit source provenance.
+//! Fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance.
 //!
 //! Pipeline: [`parser`] validates POSIX/Bash syntax with `brush-parser`, [`matcher`] walks
 //! segments (unwrapping wrappers and applying command quirks), [`resolver`] fetches normalized

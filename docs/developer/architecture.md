@@ -4,14 +4,14 @@
 
 ## 1. Overview & Design Principles
 
-`explainshell-cli` is a fast, offline-first terminal counterpart to [explainshell.com](https://explainshell.com/). Given a shell command line, it validates POSIX/Bash syntax, preserves exact byte spans into the original input, resolves documentation for every command, flag, builtin, and shell operator, and renders a column-aligned Unicode connector diagram (or plain text / JSON when piped or scripted).
+`explainshell-cli` is a fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance. Given a shell command line, it validates POSIX/Bash syntax, preserves exact byte spans into the original input, resolves documentation for every command, flag, builtin, and shell operator, and renders a column-aligned Unicode connector diagram (or plain text / JSON when piped or scripted).
 
 Four principles drive every architectural choice:
 
 1. **Local-first OS accuracy:** BSD and GNU tools diverge in subtle ways (`sed -i`, `tar`, `date`). Explanations resolve against the exact manpages and binaries installed on the host machine first.
 2. **Explicit source provenance:** Every explained span carries a structured `SourceProvenance` tag rendered visibly alongside the explanation—never mixing local and fallback docs silently or hiding where text came from.
 3. **Zero-daemon embedded storage:** Local parse results and on-demand remote fetches live in flat JSON files. Optional cross-OS corpus packs are read-only SQLite `.db` files opened in-process only on fallback or OS-mismatch hint checks, and closed immediately on exit—no background process, no open ports, and no idle memory overhead.
-4. **Independent corpus pipeline:** Offline fallback packs are built from distribution manpage trees, archives, or direct upstream fetches using the repository's own extractor—never by querying or scraping `explainshell.com`.
+4. **Independent corpus pipeline:** Offline fallback packs are built from distribution manpage trees, archives, or direct upstream fetches using the repository's own extractor—never by relying on or scraping third-party explanation websites.
 
 ---
 

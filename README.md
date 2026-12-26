@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/NatumeMituan/explainshell-cli)
 
-A fast, offline-first CLI counterpart to [explainshell.com](https://explainshell.com/), written in Rust.
+A fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance, written in Rust.
 
 `explain` parses full POSIX/Bash syntax with [`brush-parser`](https://crates.io/crates/brush-parser), resolves documentation **locally first** so BSD vs. GNU flag semantics match the machine you are actually using, falls back to optional offline SQLite corpus packs or on-demand upstream fetches for cross-OS commands, and tags **every explained token with explicit source provenance**.
 
@@ -32,7 +32,7 @@ See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or
 - **Transparent cross-OS lookup:** Pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos` to skip local docs and query that OS's documentation directly—or build an offline SQLite pack with `explain corpus fetch ubuntu` (fetches the built-in 139-command core preset; add `--all` on Ubuntu for the full section index).
 - **Explicit source provenance:** Every span shows where its text came from (local `man`, local `--help`, shell builtin/grammar, corpus pack, remote fetch, or `[unmatched]`—tokens are never silently dropped).
 - **Zero background daemons:** Caches live in flat JSON files; optional corpus packs are read-only SQLite `.db` files opened in-process only on fallback or OS-mismatch hint checks.
-- **No scraping `explainshell.com`:** Build packs from any local manpage tree/tarball (`explain corpus build`), fetch from official OS manpage servers, or install `.db`/`.db.zst` files.
+- **Independent corpus pipeline:** Build packs from any local manpage tree/tarball (`explain corpus build`), fetch from official OS manpage servers, or install `.db`/`.db.zst` files—no third-party explanation services required.
 - **Safe `--help` fallback:** Never forwards user arguments, enforces a trusted `$PATH` check and 20-command denylist, clears the environment, caps probes at 500 ms and 512 KiB per stream, and can be disabled with `--help-fallback never`.
 - **Three output formats:** Column-aligned Unicode `diagram` (with width-adaptive footnote mode), pipe-friendly `plain`, and versioned `json` (`schema_version: 1`).
 
@@ -144,6 +144,10 @@ cargo test
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and docs-sync checklist.
+
+## Acknowledgments
+
+Inspired by [explainshell.com](https://explainshell.com/). `explainshell-cli` is an independent project—it is not affiliated with `explainshell.com` and does not query or scrape it.
 
 ## License
 
