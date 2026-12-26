@@ -1,8 +1,9 @@
 # `explainshell-cli` Design Document
 
-**Status:** Draft v1  
-**Target Language:** Rust  
+**Status:** Implemented (v0.1.0)  
+**Language:** Rust (edition 2021)  
 **Binary Name:** `explainshell`  
+**Repository:** https://github.com/NatumeMituan/explainshell-cli  
 **License:** MIT
 
 ---
@@ -64,15 +65,15 @@ echo "systemctl restart nginx && journalctl -u nginx -f" | explainshell -
 | `--source` | `auto`, `local`, `corpus` | `auto` | `auto` uses the full cascade; `local` disables corpus packs; `corpus` skips local docs. |
 | `--corpus` | `<pack-name>` | configured order | Pins or prioritizes a specific installed corpus pack (e.g., `ubuntu-24.04`). |
 | `--help-fallback` | `auto`, `always`, `never` | `auto` | Controls safe `--help` subprocess probing when local `man` is missing. |
-| `--full` | flag | off | Prints full option descriptions instead of concise single-line summaries. |
+| `--full` | flag | off | Prints full option descriptions instead of concise single-line summaries (applies to `diagram` and `json`; `plain` renders single-line summaries in v0.1.0). |
 | `--no-cache` | flag | off | Bypasses reading from the local JSON cache for this run. |
 
 ### 3.3 Management Subcommands
 
 ```sh
 # Corpus pack management (offline SQLite .db files)
-explainshell corpus build <path-to-manpages-dir-or-archive> --name <pack> [--os <label>] [--out <file>]
-explainshell corpus install <pack> [--from <url-or-file>]
+explainshell corpus build <input> --name <pack> [--os <label>] [--out <file>] [--use-mandoc]
+explainshell corpus install <pack> --from <url-or-file>
 explainshell corpus list
 explainshell corpus info <pack>
 explainshell corpus remove <pack>
@@ -80,6 +81,9 @@ explainshell corpus remove <pack>
 # Local JSON cache management
 explainshell cache stats
 explainshell cache clear
+
+# Shell completion scripts
+explainshell completions <bash|zsh|fish>
 ```
 
 ### 3.4 Use Cases Showcase
@@ -206,56 +210,69 @@ flowchart TD
     L --> O["JSON Renderer (schema_version: 1)"]
 ```
 
-### 4.2 Proposed Rust Crate Layout
+### 4.2 Repository & Crate Layout
 
 ```text
 explainshell-cli/
+├── .github/workflows/
+│   ├── ci.yml                  # Fast Linux CI (push/PR, ubuntu-latest, Node 24 actions)
+│   ├── ci-macos.yml            # On-demand & tag-release macOS CI (workflow_dispatch / v*)
+│   └── corpus-build.yml        # Builds compressed ubuntu-24.04.db.zst + SHA256SUMS
 ├── Cargo.toml
+├── DESIGN.md
+├── LICENSE                     # MIT License
+├── README.md
+├── data/
+│   └── shell_builtins.json     # Curated embedded POSIX/Bash grammar & 45+ builtin docs
 ├── src/
+│   ├── lib.rs                  # Library crate exports (shared by binary and tests)
 │   ├── main.rs                 # Entry point, exit codes, error formatting
 │   ├── cli.rs                  # clap definitions, config loading, XDG paths
 │   ├── model.rs                # Core data model (ByteSpan, SourceProvenance, ParsedDoc, Explanation)
-│   ├── parser.rs               # brush-parser integration, AST normalization, span extraction
+│   ├── parser.rs               # brush-parser integration, token/span grouping, syntax errors
 │   ├── builtins.rs             # Embedded POSIX/Bash grammar & builtin documentation
 │   ├── resolver.rs             # Local-first cascade, provenance tracking, OS-mismatch hints
 │   ├── extractor/
-│   │   ├── mod.rs              # Shared extractor traits, decompression (.gz/.xz/.zst), summary trimmer
-│   │   ├── mandoc.rs           # Primary structural manpage extractor via `mandoc`
-│   │   ├── roff.rs             # Pure-Rust roff fallback (man/mdoc macros, .so redirects)
+│   │   ├── mod.rs              # Shared decompression (.gz/.xz/.zst), .so redirects, summary trimmer
+│   │   ├── mandoc.rs           # Primary manpage renderer via `mandoc`
+│   │   ├── roff.rs             # Pure-Rust roff fallback (man/mdoc macros, comma-separated Fl aliases)
 │   │   └── help.rs             # Hardened subprocess runner + GNU/clap/cobra/argparse parser
 │   ├── matcher/
-│   │   ├── mod.rs              # Flag clustering, long opts, `--` sentinel, positional matching
+│   │   ├── mod.rs              # Flag clustering, long opts, `--` sentinel, substitutions, positionals
 │   │   ├── rules.rs            # Per-command quirk handlers (tar, find, dd, chmod, ps)
-│   │   └── wrappers.rs         # Wrapper unwrapping (sudo, env, xargs, timeout, find -exec, sh -c)
+│   │   └── wrappers.rs         # Wrapper registry (sudo, env, xargs, timeout, watch, find -exec, sh -c)
 │   ├── storage/
-│   │   ├── mod.rs              # Storage trait / shared cache key hashing
+│   │   ├── mod.rs              # Shared SHA-256 cache key helper
 │   │   ├── local_cache.rs      # Flat JSON cache with atomic write-via-rename & mtime validation
-│   │   └── corpus.rs           # Read-only rusqlite queries, corpus build/install/verify/list/remove
+│   │   └── corpus.rs           # Read-only rusqlite queries, corpus build/install/list/info/remove
 │   └── render/
 │       ├── mod.rs              # Format selection (auto/diagram/plain/json) & color policy
 │       ├── diagram.rs          # unicode-width layout, stem routing, wrapping, footnote fallback
 │       ├── plain.rs            # Line-oriented output for pipes and narrow terminals
 │       └── json.rs             # Versioned JSON serializer (schema_version: 1)
-├── data/
-│   └── shell_builtins.json     # Curated embedded POSIX/Bash grammar & builtin docs
 └── tests/
-    ├── fixtures/               # BSD/GNU manpages, --help samples, mini SQLite corpus
-    ├── snapshots/              # insta visual & plain output snapshots (widths 80/100/120)
-    └── cli_integration.rs      # End-to-end tests with isolated temp XDG directories
+    ├── fixtures/
+    │   ├── man1/               # 17 manpage fixtures (BSD mdoc & GNU man)
+    │   └── man8/               # sudo(8) fixture
+    ├── snapshots/              # 8 insta visual, plain, footnote, and JSON snapshots
+    ├── snapshots.rs            # Snapshot test runner (widths 80/100/120, CJK, footnotes)
+    ├── cli_integration.rs      # End-to-end binary tests with isolated temp XDG dirs
+    └── recall_benchmark.rs     # 55-command recall & latency benchmark
 ```
 
 ### 4.3 Key Crate Dependencies
 
 | Responsibility | Crate | Rationale |
 |---|---|---|
-| Shell AST parser | `brush-parser` | Full POSIX/Bash grammar, exact `SourceSpan` byte offsets, oracle-tested against GNU Bash. |
-| CLI parsing | `clap` (derive) | Ergonomic flags, subcommands, shell completion generation. |
+| Shell parser & tokenizer | `brush-parser` (`0.5`) | Full POSIX/Bash grammar validation and exact `SourceSpan` byte offsets. |
+| CLI & completions | `clap`, `clap_complete` | Derive-based flags/subcommands and `bash`/`zsh`/`fish` completions. |
 | Corpus DB | `rusqlite` (`bundled`) | Real C SQLite compiled statically into the binary; zero runtime dependencies or daemon. |
-| Compression | `zstd`, `flate2`, `xz2` | Decompress corpus blobs and `.gz`/`.xz`/`.zst` distro manpages. |
-| Parallel corpus build | `rayon` | Saturates CPU cores during `explainshell corpus build` over 20k+ pages. |
-| Serialization | `serde`, `serde_json`, `toml` | Local JSON cache, JSON output, optional `config.toml`. |
-| Terminal layout | `unicode-width`, `owo-colors`, `anstyle` | Accurate East Asian / combining-char display widths and `NO_COLOR`-aware styling. |
-| Snapshot testing | `insta` | Guards Unicode connector alignment across widths and fixtures. |
+| Compression & archives | `zstd`, `flate2`, `xz2`, `tar` | Decompress corpus blobs and `.gz`/`.xz`/`.zst` manpages and tarballs. |
+| Parallel corpus build | `rayon` | Saturates CPU cores during `explainshell corpus build`. |
+| Serialization & config | `serde`, `serde_json`, `toml` | Local JSON cache, JSON output, optional `config.toml`. |
+| Terminal layout & styling | `unicode-width`, `owo-colors` | Accurate East Asian / combining-char display widths and `NO_COLOR`-aware styling. |
+| Hashing, paths & HTTP | `sha2`, `directories`, `regex`, `ureq`, `libc` | Cache keys & SHA-256 verification, XDG/OS dirs, extraction patterns, corpus download, terminal width/process-group kill. |
+| Testing (dev-deps) | `insta`, `assert_cmd`, `predicates`, `tempfile` | Snapshot alignment checks, isolated CLI integration tests. |
 
 ---
 
@@ -392,16 +409,16 @@ pub struct Explanation {
 
 ## 6. Shell Parsing & Wrapper Unwrapping
 
-### 6.1 AST Parsing with `brush-parser`
+### 6.1 Tokenization & Validation with `brush-parser`
 
-The raw command string is parsed via `brush-parser` (POSIX/Bash grammar) to produce an AST whose nodes retain exact `SourceSpan` byte offsets. The walker converts the AST into an ordered sequence of `CommandSegment` and `SyntaxToken` entries covering:
+The raw command string is processed via `brush-parser` (`0.5`): `tokenize_str` produces exact `SourceSpan` byte offsets for every operator, redirection, and word (because `ast::IoRedirect::location()` is not yet populated in `brush-parser 0.5.0`), and `parse_tokens` validates full POSIX/Bash grammar. The segment grouper converts tokens into an ordered sequence of `Segment` entries covering:
 
 - **Pipelines & lists:** `|`, `|&`, `&&`, `||`, `;`, `&`
 - **Redirections:** `>`, `>>`, `<`, `2>&1`, `2>/dev/null`, `&>`, `<<<` (here-strings), `<<EOF` (heredocs)
 - **Environment assignments:** leading `KEY=VAL` tokens before a simple command
-- **Substitutions:** `$(...)`, backticks `` `...` ``, `<(...)`, `>(...)` — inner command strings are recursively parsed at `depth + 1`
+- **Substitutions:** adjacent `<(...)` and `>(...)` operator sequences are merged into a single `ParsedToken` during grouping; `$(...)`, backticks `` `...` ``, `<(...)`, and `>(...)` are emitted as `SpanKind::Substitution` summary spans attributed to `[shell: grammar]`
 - **Grouping:** subshells `(...)`, brace groups `{ ...; }`, compound keywords (`if`/`then`/`fi`, `for`/`do`/`done`, `while`)
-- **Parse errors:** never panic or silently truncate. Return a non-zero exit code (exit `2`) with a caret diagnostic pointing to the offending `SourceSpan` byte offset.
+- **Parse errors:** never panic or silently truncate. Return exit code `2` with a caret diagnostic pointing to the failing line and column.
 
 ### 6.2 Compound Wrapper Registry
 
@@ -460,8 +477,8 @@ If a command resolves locally (e.g., macOS BSD `sed(1)`), and one or more flags 
 Raw manpages arrive as `.1`/`.8`/`.5`/`.6` files, optionally compressed with gzip (`.gz`), xz (`.xz`), or zstd (`.zst`), and written in either legacy `man` macros (`.TH`, `.SH`, `.TP`, `.IP`, `.B`) or BSD `mdoc` macros (`.Dd`, `.Dt`, `.Sh`, `.It Fl`, `.Op`, `.Ar`).
 
 1. **Decompression & `.so` redirect resolution:** Detect compression by magic bytes/extension. If a page consists of a single `.so man1/other.1` pointer, follow the link (with a cycle guard of max depth 4) before parsing.
-2. **Primary backend — `mandoc`:** When `mandoc` is installed (standard on macOS and BSDs, widely available on Linux), run `mandoc -T ascii -O width=120` (or `-T tree` for semantic `mdoc` nodes) to normalize both `man` and `mdoc` macros cleanly without losing indentation or option boundaries.
-3. **Fallback backend — Pure-Rust roff parser (`src/extractor/roff.rs`):** Handles environments without `mandoc` (and accelerates parallel `corpus build` when desired). Recognizes `.TH`/`.Dt`, `.SH`/`.Sh`, `.TP`/`.IP`/`.HP`, `.It Fl`/`Ar`/`Cm`, `.BR`/`.IR`/`.B`/`.I`, and font escapes (`\fB`, `\fI`, `\fR`, `\-`, `\e`).
+2. **Primary backend — `mandoc`:** Availability is probed once per process via `mandoc -T ascii` with null stdin (avoiding macOS/BSD `mandoc -V`, which exits with status `5`). When available, `mandoc -T ascii -O width=120 -c` renders both `man` and `mdoc` macros cleanly, followed by TTY backspace overstrike stripping (`c\x08c`, `_\x08c`).
+3. **Fallback backend — Pure-Rust roff parser (`src/extractor/roff.rs`):** Handles environments without `mandoc` and serves as the default fast extractor for parallel `corpus build` (override with `--use-mandoc`). Recognizes `.TH`/`.Dt`, `.SH`/`.Sh`, `.TP`/`.IP`/`.HP`, `.It Fl`/`Ar`/`Cm`, comma-separated BSD `mdoc` flag aliases (e.g., `.It Fl z , Fl -gzip`), `.BR`/`.IR`/`.B`/`.I`, and font escapes (`\fB`, `\fI`, `\fR`, `\-`, `\e`).
 4. **Structured extraction:**
    - `NAME`: extracts canonical command name, comma-separated aliases (e.g., `egrep, fgrep`), and one-line command summary.
    - `SYNOPSIS`: infers argument arity hints for flags shown with required placeholders (e.g., `[-f file]`, `[-C directory]`).
@@ -575,8 +592,9 @@ CREATE INDEX idx_mappings_lookup ON mappings(alias, section, priority DESC);
 - **At query time:** Open strictly with `OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX` and execute `PRAGMA query_only = ON;`.
 
 ### 10.4 Corpus Build & Distribution
-- **Local build:** `explainshell corpus build ./manpages --name ubuntu-24.04 --os "Ubuntu 24.04"` scans directories or `.tar.gz`/`.tar.xz` archives in parallel with `rayon` using the exact same `extractor` module used for local `man`.
-- **Prebuilt packs:** Published periodically on GitHub Releases as compressed `.db.zst` artifacts alongside a SHA-256 manifest. `explainshell corpus install <pack>` downloads, verifies the checksum, decompresses atomically, and updates `manifest.json`.
+- **Local build:** `explainshell corpus build <input> --name ubuntu-24.04 --os "Ubuntu 24.04"` scans directories or `.tar`/`.tar.gz`/`.tar.xz`/`.tar.zst` archives in parallel with `rayon` using the shared `extractor` module (pure-Rust `roff` by default, or `mandoc` when `--use-mandoc` is passed).
+- **Install & verification:** `explainshell corpus install <pack> --from <url-or-file>` accepts local files or HTTP(S) URLs for `.db` or `.db.zst` packs, validates the SQLite schema in a temp file, verifies companion `<file>.sha256` checksums on local files, atomically activates `<pack>.db`, and updates `manifest.json`.
+- **CI pack builder:** `.github/workflows/corpus-build.yml` runs on `ubuntu-24.04` via `workflow_dispatch` to build `ubuntu-24.04.db.zst` alongside `SHA256SUMS` as a workflow artifact.
 
 ### 10.5 Optional Configuration (`config.toml`)
 
@@ -612,7 +630,7 @@ The diagram renderer produces explainshell.com-style connectors using display co
    - Sort active stems by column descending (rightmost first).
    - Row `i` terminates the `i`-th rightmost stem with `└─ <summary>  [<provenance>]`, while all remaining stems to its left draw vertical pass-through bars `│`.
    - Because stems terminate strictly right-to-left, **lines never cross**.
-4. **Multi-line wrapping:** If a description exceeds the remaining column budget `(width - description_col - provenance_len)`, wrap text cleanly on word boundaries and emit continuation rows preserving every active left-hand `│` gutter.
+4. **Multi-line wrapping:** If a description exceeds the remaining column budget `(width - description_col - provenance_len)`, wrap text cleanly on word boundaries and emit continuation rows preserving every active left-hand `│` gutter. The `[provenance]` badge is placed on the **final** wrapped line (or on its own aligned continuation line if the final line lacks room) so wrapped sentences are never interrupted.
 5. **Width-adaptive degradation:**
    - **Normal mode:** Full inline connector diagram when there is at least `32` columns remaining for description text beside the rightmost stem.
    - **Footnote mode:** When the command line is wide enough that inline connectors would crush descriptions, print a single bracket row with numbered anchors (`[1]`, `[2]`, …) followed by a clean aligned list of `[n] <token> — <summary>  [<provenance>]`.
@@ -625,11 +643,11 @@ Emits clean, grep-friendly blocks suitable for pipes, logs, CI output, and scree
 ```text
 tar -xzf app.tgz -C /opt
 
-  tar       manipulate tape archives                     [local man: tar(1) · macOS]
-  -x        extract files from an archive                [local man: tar(1) · macOS]
-  -z        filter the archive through gzip              [local man: tar(1) · macOS]
-  -f        read/write archive file (app.tgz)            [local man: tar(1) · macOS]
-  -C /opt   change directory before unpacking            [local man: tar(1) · macOS]
+  tar         manipulate tape archives                     [local man: tar(1) · macOS]
+  -x          extract files from an archive                [local man: tar(1) · macOS]
+  -z          filter the archive through gzip              [local man: tar(1) · macOS]
+  -f app.tgz  read/write archive file (app.tgz)            [local man: tar(1) · macOS]
+  -C /opt     change directory before unpacking            [local man: tar(1) · macOS]
 ```
 
 ### 11.3 JSON Renderer (`src/render/json.rs`)
@@ -646,45 +664,45 @@ Outputs a stable, versioned (`schema_version: 1`) payload for editor plugins, sc
       "text": "tar",
       "kind": "command",
       "summary": "manipulate tape archives",
-      "description": null,
+      "description": "manipulate tape archives",
       "source": {
         "kind": "local_man",
         "page": "tar",
         "section": 1,
-        "path": "/usr/share/man/man1/tar.1",
-        "os_label": "macOS 15"
+        "path": "/usr/share/man/man1/bsdtar.1",
+        "os_label": "macOS 27"
       },
       "group_id": null,
       "depth": 0
     },
     {
-      "span": { "start": 5, "end": 6 },
-      "text": "x",
+      "span": { "start": 7, "end": 8 },
+      "text": "f",
       "kind": "short_flag",
-      "summary": "extract files from an archive",
-      "description": null,
+      "summary": "Read the archive from or write the archive to the specified file (app.tgz)",
+      "description": "Read the archive from or write the archive to the specified file.",
       "source": {
         "kind": "local_man",
         "page": "tar",
         "section": 1,
-        "path": "/usr/share/man/man1/tar.1",
-        "os_label": "macOS 15"
+        "path": "/usr/share/man/man1/bsdtar.1",
+        "os_label": "macOS 27"
       },
-      "group_id": null,
+      "group_id": 1,
       "depth": 0
     },
     {
-      "span": { "start": 7, "end": 16 },
-      "text": "f app.tgz",
-      "kind": "short_flag",
-      "summary": "read/write archive file (app.tgz)",
+      "span": { "start": 9, "end": 16 },
+      "text": "app.tgz",
+      "kind": "flag_argument",
+      "summary": "argument for -f",
       "description": null,
       "source": {
         "kind": "local_man",
         "page": "tar",
         "section": 1,
-        "path": "/usr/share/man/man1/tar.1",
-        "os_label": "macOS 15"
+        "path": "/usr/share/man/man1/bsdtar.1",
+        "os_label": "macOS 27"
       },
       "group_id": 1,
       "depth": 0
@@ -722,44 +740,50 @@ Outputs a stable, versioned (`schema_version: 1`) payload for editor plugins, sc
 
 ---
 
-## 13. Testing & Verification Strategy
+## 13. Testing, Benchmarks & CI
 
-1. **Unit tests:**
-   - `parser`: pipelines, quotes, redirections, `$(...)`, heredocs, malformed syntax, exact byte spans.
-   - `extractor`: fixtures covering both BSD `mdoc` (`tar`, `find`, `sed`) and GNU `man` (`grep`, `rsync`, `systemctl`), `.so` redirects, and `clap`/`cobra`/`argparse`/`gnu` `--help` outputs.
-   - `matcher`: flag clustering, attached short args (`-C/tmp`), `--flag=val`, `--` sentinel, wrapper unwrapping (`sudo`, `env`, `xargs`, `find -exec`, `sh -c`), and special command quirks (`tar xzf`, `dd`).
-   - `render`: geometric invariants asserting stems never cross, bracket columns match `unicode-width` display positions, and footnote fallback triggers at exact width thresholds.
-2. **Snapshot tests (`insta`):**
-   - Rendered `diagram` and `plain` outputs across terminal widths `80`, `100`, and `120`, covering wide Unicode strings and BSD vs. GNU fixtures.
-3. **End-to-end integration tests:**
-   - Run the compiled `explainshell` binary against isolated temporary `XDG_CACHE_HOME` / `XDG_DATA_HOME` directories containing a mini prebuilt SQLite corpus pack.
-   - Verify cache creation, `mtime` invalidation, `--source local`/`corpus` isolation, `--corpus` pinning, OS-mismatch hints, and `--help` timeout/security guardrails.
-4. **Real-world recall benchmark:**
-   - Maintain a curated suite of 50+ real-world shell commands (Dockerfiles, CI scripts, sysadmin one-liners, `git`/`kubectl` commands) and track matched-token percentage and p95 latency across commits.
+The test suite runs **40 automated tests** (`cargo test`), all passing with `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`:
+
+1. **Unit tests (26):**
+   - `parser`: pipelines, env assignments, redirections, UTF-8 byte-span preservation, caret syntax error diagnostics.
+   - `builtins`: operators, redirections, POSIX/Bash builtin flags.
+   - `extractor`: `.so` redirects, overstrike stripping, summary trimming, legacy `man` & BSD `mdoc` (including comma-separated `Fl` aliases), `clap`/`cobra` `--help` parsers, and security/timeout guardrails.
+   - `matcher`: command/process substitutions (`$(...)`, `<(...)`) and special quirks (`find`, `dd`, `tar`, `chmod`).
+   - `storage`: flat JSON cache roundtrip/`mtime`/`size` invalidation, corpus filename parsing, RFC 3339 formatting, and SQLite build/query/`.so` alias lookup with zero WAL/SHM sidecar files.
+   - `render`: non-crossing stems, exact `unicode-width` CJK alignment, and narrow-terminal footnote fallback.
+2. **Snapshot tests (8, `insta`):**
+   - `diagram`, `plain`, footnote fallback, CJK wide characters, hyphenated `git commit`, and JSON `schema_version: 1` outputs across widths `80`, `100`, and `120`.
+3. **End-to-end CLI integration tests (5, `tests/cli_integration.rs`):**
+   - Runs the compiled `explainshell` binary against isolated temp `XDG_CONFIG_HOME` / `XDG_CACHE_HOME` / `XDG_DATA_HOME` directories covering `corpus build` → `list` → `info` → fallback → OS-mismatch hints → `remove`, `.db.zst` install with local `.sha256` verification, cache stats/clear, stdin & `--` passthrough, syntax error exit code `2`, and `zsh` completions.
+4. **Recall benchmark (1, `tests/recall_benchmark.rs`):**
+   - 55 real-world shell commands spanning pipelines, redirections, wrappers, builtins, `find -exec`, `sh -c`, `tar`, `sed`, `grep`, `git`, `systemctl`, and `journalctl` — achieving **99.6% matched spans (`279/280`) in ~42 ms**.
+
+### Continuous Integration
+
+All workflows use Node 24-native official actions (`actions/checkout@v6`, `actions/upload-artifact@v6`):
+
+| Workflow | Runner | Trigger | Purpose |
+|---|---|---|---|
+| `.github/workflows/ci.yml` | `ubuntu-latest` | `push` (`main`), `pull_request` | Fast everyday CI (`fmt`, `clippy -D warnings`, `test`; ~28 s cached). |
+| `.github/workflows/ci-macos.yml` | `macos-latest` | `workflow_dispatch`, `v*` tags | On-demand and release macOS verification without blocking push CI on macOS runner queues. |
+| `.github/workflows/corpus-build.yml` | `ubuntu-24.04` | `workflow_dispatch` | Builds compressed `ubuntu-24.04.db.zst` + `SHA256SUMS` artifact from distro manpages. |
 
 ---
 
-## 14. Phased Implementation Roadmap & Future Work
+## 14. Current Status, Known Limitations & Future Work
 
-### Phase 1 — MVP (Local-First Core)
-- Scaffold Rust crate, `clap` CLI, XDG path handling, and `model.rs`.
-- Integrate `brush-parser` AST walker with exact `ByteSpan` tracking.
-- Populate embedded `data/shell_builtins.json` (operators, redirections, core POSIX/Bash builtins).
-- Implement `extractor/mandoc.rs` + `extractor/roff.rs` fallback and flat JSON `local_cache.rs`.
-- Implement `matcher` (clustering, long options, `--`, basic `tar`/`find` rules).
-- Implement `diagram`, `plain`, and `json` renderers with `unicode-width` alignment and `insta` snapshots.
+### Implemented in v0.1.0
+All three planned v1 phases are complete and shipped:
+- **Core CLI & Parser:** Rust crate (`explainshell-cli` lib + `explainshell` bin), `clap` interface, XDG/`config.toml` support, `brush-parser` integration with exact byte spans, exit-code-2 caret diagnostics, and shell completions (`bash`, `zsh`, `fish`).
+- **Resolution & Extractors:** Embedded POSIX/Bash grammar and 45+ builtins, `mandoc` + pure-Rust `man`/`mdoc` fallback, `.gz`/`.xz`/`.zst` decompression, `.so` redirects, hardened `--help` extractor with all Section 8.2 guardrails, explicit `SourceProvenance`, and OS-mismatch / missing-corpus hints.
+- **Matching & Wrappers:** Short-flag clustering, attached/separate args with grouped brackets, `--` sentinel, multi-level subcommands, quirk rules (`tar`, `find`, `dd`, `ps`, `chmod`), wrapper unwrapping (`env`, `sudo`, `doas`, `time`, `nice`, `nohup`, `command`, `builtin`, `exec`, `timeout`, `watch`, `xargs`, `find -exec`/`-execdir`/`-ok`/`-okdir`, `sh`/`bash`/`zsh -c`), and substitution summary spans.
+- **Zero-Daemon Storage & Renderers:** Atomic flat JSON local cache, read-only SQLite corpus packs (`corpus build`/`install`/`list`/`info`/`remove`), and `diagram` (with footnote fallback and final-line badge placement), `plain`, and `json` (`schema_version: 1`) renderers.
 
-### Phase 2 — Offline Corpus Packs
-- Implement `storage/corpus.rs` (exact SQLite DDL, read-only queries, zstd decompression, single-file `VACUUM`).
-- Implement `corpus build` (parallel `rayon` builder over directories/tarballs), `corpus install` (with SHA-256 verification), `corpus list`, `corpus info`, and `corpus remove`.
-- Add OS-mismatch hinting when local resolution misses a flag present in an installed corpus.
-- Set up CI workflow to publish initial distro pack artifacts (e.g., `ubuntu-24.04`).
-
-### Phase 3 — Modern CLIs, Wrappers & Polish
-- Implement hardened `extractor/help.rs` with all security guardrails and multi-level subcommand resolution.
-- Complete wrapper unwrapping registry (`sudo`, `env`, `timeout`, `watch`, `xargs`, `find -exec`, `sh -c`).
-- Add footnote fallback mode for wide commands on narrow terminals and `dd`/`chmod`/`ps` quirk handlers.
-- Add shell completions (`bash`, `zsh`, `fish`) and run the 50+ command recall benchmark.
+### Known Limitations (v0.1.0)
+1. **Default corpus download URL:** `corpus install <pack> --from <url-or-file>` currently requires `--from` until prebuilt distro packs (e.g., `ubuntu-24.04.db.zst`) are published to GitHub Releases.
+2. **Remote checksum auto-verification:** Companion `.sha256` verification runs automatically for local `--from` files; remote HTTP(S) installs do not yet auto-fetch `SHA256SUMS`.
+3. **`--full` in `plain` mode:** `--full` expands option descriptions in `diagram` and `json`; `plain` still displays concise single-line summaries.
+4. **Shallow substitution spans:** `$(...)`, `` `...` ``, `<(...)`, and `>(...)` are emitted as a single `SpanKind::Substitution` summary span rather than recursively emitting separate spans for the inner command's flags.
 
 ### Future Work (Post-v1)
 - **Interactive TUI mode:** Step through tokens with arrow keys, expand full manpage excerpts, and live-edit commands.
