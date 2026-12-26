@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// Current version of the extractor output schema.
 /// Bump when extraction logic changes meaningfully to invalidate cached JSON docs.
-pub const EXTRACTOR_VERSION: u16 = 1;
+pub const EXTRACTOR_VERSION: u16 = 2;
 
 /// Current JSON output schema version.
 pub const OUTPUT_SCHEMA_VERSION: u8 = 1;

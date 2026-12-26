@@ -432,33 +432,43 @@ pub fn parse_options_block(
             continue;
         }
 
-        // Case 1: Two-column format (e.g. `  -f, --file FILE    read from FILE`)
-        if let Some((header, inline_desc)) = split_two_column_option(trimmed) {
-            if let Some(mut spec) = parse_option_header(header, synopsis_arity) {
-                let mut desc_lines = vec![inline_desc.to_string()];
-                i += 1;
-                while i < lines.len() {
-                    let next = lines[i];
-                    let next_trim = next.trim();
-                    if next_trim.is_empty() {
-                        break;
-                    }
-                    let next_indent = leading_spaces(next);
-                    if next_indent > indent + 2 && !looks_like_option_start(next_trim) {
-                        desc_lines.push(next_trim.to_string());
-                        i += 1;
-                    } else {
-                        break;
-                    }
+        // Case 1: Inline option + description (two-column format, or single-space
+        // `.TP` output from `mandoc` when the flag tag is 6 chars wide).
+        let inline_opt = split_two_column_option(trimmed)
+            .and_then(|(header, desc)| {
+                parse_option_header(header, synopsis_arity).map(|spec| (spec, desc))
+            })
+            .or_else(|| {
+                split_single_space_tp_option(trimmed, indent, lines.get(i + 1).copied()).and_then(
+                    |(header, desc)| {
+                        parse_option_header(header, synopsis_arity).map(|spec| (spec, desc))
+                    },
+                )
+            });
+        if let Some((mut spec, inline_desc)) = inline_opt {
+            let mut desc_lines = vec![inline_desc.to_string()];
+            i += 1;
+            while i < lines.len() {
+                let next = lines[i];
+                let next_trim = next.trim();
+                if next_trim.is_empty() {
+                    break;
                 }
-                let full = normalize_whitespace(&desc_lines.join(" "));
-                spec.summary = make_summary(&full);
-                spec.description = full;
-                if !spec.summary.is_empty() {
-                    specs.push(spec);
+                let next_indent = leading_spaces(next);
+                if next_indent > indent + 2 && !looks_like_option_start(next_trim) {
+                    desc_lines.push(next_trim.to_string());
+                    i += 1;
+                } else {
+                    break;
                 }
-                continue;
             }
+            let full = normalize_whitespace(&desc_lines.join(" "));
+            spec.summary = make_summary(&full);
+            spec.description = full;
+            if !spec.summary.is_empty() {
+                specs.push(spec);
+            }
+            continue;
         }
 
         // Case 2: Indented paragraph format (classic man/mandoc `.TP` / `.It Fl`)
@@ -554,6 +564,50 @@ pub fn parse_subcommands_block(body: &str) -> Vec<SubcommandSpec> {
         }
     }
     out
+}
+
+fn split_single_space_tp_option<'a>(
+    trimmed: &'a str,
+    indent: usize,
+    next_line: Option<&str>,
+) -> Option<(&'a str, &'a str)> {
+    let (flag_tok, rest) = trimmed.split_once(' ')?;
+    if !record_flag_ok(flag_tok) {
+        return None;
+    }
+    let inline_desc = rest.trim_start();
+    if inline_desc.is_empty() {
+        return None;
+    }
+    if inline_desc.starts_with(['-', ',', '|', '[', '(']) || inline_desc.starts_with("or ") {
+        return None;
+    }
+    let first_word = inline_desc.split_whitespace().next()?;
+    if first_word.ends_with(',') {
+        return None;
+    }
+    if inline_desc.split_whitespace().count() < 2 {
+        return None;
+    }
+
+    // Signal A: wrapped `.TP` continuation aligned exactly under `inline_desc`.
+    let wrapped_tp = next_line.is_some_and(|nl| {
+        !nl.trim().is_empty() && leading_spaces(nl) == indent + flag_tok.len() + 1
+    });
+    // Signal B: unwrapped single-line `.TP` item ending at EOF, blank line, or next option.
+    let single_line_tp = next_line.is_none_or(|nl| {
+        let nt = nl.trim();
+        nt.is_empty() || looks_like_option_start(nt)
+    }) && inline_desc
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+
+    if wrapped_tp || single_line_tp {
+        Some((flag_tok, inline_desc))
+    } else {
+        None
+    }
 }
 
 fn split_two_column_option(trimmed: &str) -> Option<(&str, &str)> {
@@ -880,5 +934,42 @@ mod tests {
         let s = make_summary(long);
         assert!(s.ends_with('…'));
         assert!(s.len() <= 82);
+    }
+
+    #[test]
+    fn parses_single_space_mandoc_tp_options_and_rejects_prose() {
+        let sample = "\
+DESCRIPTION
+     --help-fallback never is set), installed packs
+     remote fetches.
+
+OPTIONS
+     --full Show full option descriptions.  Takes effect in diagram output;
+            json output always includes both fields.
+
+     --json Emit versioned JSON output.
+
+";
+        let doc = parse_rendered_manpage(sample, "explain", Some(1), SourceProvenance::Unmatched);
+
+        let full = doc
+            .find_long_option("--full")
+            .expect("missing wrapped single-space --full");
+        assert_eq!(full.arg_cardinality, ArgCardinality::None);
+        assert_eq!(
+            full.description,
+            "Show full option descriptions. Takes effect in diagram output; json output always includes both fields."
+        );
+
+        let json = doc
+            .find_long_option("--json")
+            .expect("missing single-line single-space --json");
+        assert_eq!(json.arg_cardinality, ArgCardinality::None);
+        assert_eq!(json.description, "Emit versioned JSON output.");
+
+        assert!(
+            doc.find_long_option("--help-fallback").is_none(),
+            "prose line in DESCRIPTION must not be parsed as an option"
+        );
     }
 }
