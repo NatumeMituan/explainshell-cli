@@ -114,7 +114,7 @@ Browse the full index in [docs/README.md](docs/README.md), or jump straight to t
 
 ### User guide
 
-- [Installation](docs/user/installation.md) — prerequisites, Cargo install, shell completions, upgrade, uninstall
+- [Installation](docs/user/installation.md) — prerequisites, Cargo install, shell completions, man page, upgrade, uninstall
 - [Usage](docs/user/usage.md) — input modes, output formats, reading diagrams, badges, hints, exit codes
 - [CLI reference](docs/user/cli-reference.md) — every global flag, subcommand, `--os` alias, and exit code
 - [Configuration](docs/user/configuration.md) — `config.toml`, platform paths, environment variables, cache management

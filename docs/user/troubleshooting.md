@@ -59,13 +59,21 @@ If you have an `ubuntu` corpus pack installed locally, `explain` will automatica
 
 ### Results look stale or odd after upgrading a tool or `explain`
 
-Local cache entries automatically invalidate when a file's modification time, size, or extractor version changes. Remote cached pages have no time-based expiry. To force a fresh read:
+When `explain`'s extractor fingerprint changes, `local/` and `remote/parsed/` entries are swept automatically on the next run (remote pages are reparsed offline from `remote/raw/` without re-fetching). Local entries also invalidate automatically when a source file's modification time or size changes. Remote raw sources have no time-based expiry.
+
+For installed corpus packs marked `[outdated]` in `explain corpus list`, rebuild them offline in place (schema v2 packs):
+
+```sh
+explain corpus rebuild <pack>   # or --all
+```
+
+To force a fresh cache read:
 
 ```sh
 # Bypass reading both local and remote caches for one run
 explain --no-cache "tar -xzf app.tgz -C /opt"
 
-# Or wipe both caches completely
+# Or wipe both caches completely (including remote/raw/)
 explain cache clear
 ```
 

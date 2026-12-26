@@ -97,7 +97,7 @@ CREATE TABLE mappings (
 CREATE INDEX idx_mappings_lookup ON mappings(alias, section, priority DESC);
 ```
 
-In `build_corpus_from_docs` (used by `corpus fetch`), there is no build-time `.so` redirect table: `fetch_ubuntu` resolves `.so` redirects at fetch time and appends redirected names to `doc.aliases`, so they receive priority `50` rather than `80`.
+In `build_corpus_from_pages` (used by `corpus fetch`), there is no build-time `.so` redirect table: `fetch_ubuntu_raw` resolves `.so` redirects at fetch time and appends redirected names to `doc.aliases`, so they receive priority `50` rather than `80`.
 
 ### Query Path
 - Opens strictly with `OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX` and executes `PRAGMA query_only = ON;`.

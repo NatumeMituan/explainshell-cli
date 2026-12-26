@@ -74,6 +74,7 @@ explainshell-cli/
 │   ├── ci.yml                      # Push/PR CI on ubuntu-latest (fmt, clippy, test)
 │   └── ci-macos.yml                # On-demand & tag CI on macos-latest
 ├── Cargo.toml
+├── build.rs                        # Computes compile-time EXTRACTOR_FINGERPRINT over src/extractor/
 ├── CONTRIBUTING.md                 # Dev setup, checks, PR checklist, docs-sync table
 ├── README.md                       # Primary entry point for users and developers
 ├── docs/
@@ -141,7 +142,7 @@ explainshell-cli/
 | CLI & completions | `clap`, `clap_complete` | Flag/subcommand parsing and `bash`/`elvish`/`fish`/`powershell`/`zsh` completions. |
 | Corpus DB | `rusqlite` (`bundled`) | Static C SQLite linked in-process; zero runtime deps or daemon. |
 | Compression & archives | `zstd`, `flate2`, `xz2`, `tar` | Decompress corpus blobs, manpages, and tarballs. |
-| Parallelism | `rayon` | Multi-core extraction during `corpus build` and bounded parallel fetching during `corpus fetch`. |
+| Parallelism | `rayon` | Multi-core extraction during `corpus build` and `corpus rebuild`, and bounded parallel fetching during `corpus fetch`. |
 | Serialization & config | `serde`, `serde_json`, `toml` | Local/remote JSON caches, JSON output, optional `config.toml`. |
 | Terminal rendering | `unicode-width`, `owo-colors` | Accurate wide-char display columns and `NO_COLOR`-aware styling. |
 | Hashing, paths & HTTP | `sha2`, `directories`, `regex`, `ureq`, `libc` | Cache keys/SHA-256 checks, platform paths, extraction, downloads, `ioctl`/`killpg`. |
