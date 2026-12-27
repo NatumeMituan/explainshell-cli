@@ -861,8 +861,9 @@ fn setup_install_dry_run_prefix_and_uninstall() {
         .stdout(predicate::str::contains("Installed zsh completions"))
         .stdout(predicate::str::contains("Installed bash completions"))
         .stdout(predicate::str::contains("fpath=(~/.zfunc"))
-        .stdout(predicate::str::contains("explain init zsh"))
-        .stdout(predicate::str::contains("explain init bash"));
+        .stdout(predicate::str::contains(
+            "https://github.com/NatumeMituan/explainshell-cli#shell-integration",
+        ));
 
     let man_file = data.join("man/man1/explain.1");
     let zsh_file = home.join(".zfunc/_explain");
@@ -941,7 +942,13 @@ fn setup_install_dry_run_prefix_and_uninstall() {
         .success()
         .stdout(predicate::str::contains("Removed man page"))
         .stdout(predicate::str::contains("Removed zsh completions"))
-        .stdout(predicate::str::contains("Removed bash completions"));
+        .stdout(predicate::str::contains("Removed bash completions"))
+        .stdout(
+            predicate::str::contains(
+                "https://github.com/NatumeMituan/explainshell-cli#shell-integration",
+            )
+            .not(),
+        );
 
     assert!(!man_file.exists());
     assert!(!zsh_file.exists());

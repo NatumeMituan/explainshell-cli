@@ -447,11 +447,12 @@ roff manual page to stdout.
 Install or remove shell completions and this
 .BR explain (1)
 manual page.
-Never modifies shell RC files; prints read-only hints when the target directory
-is not yet on
+Never modifies shell RC files; on install, prints read-only hints when the
+target directory is not yet on
 .B MANPATH
 or Zsh
-.BR fpath .
+.BR fpath ,
+along with a link to the shell-integration documentation.
 .TP
 .B \-\-uninstall
 Remove installed completion files and the man page without deleting shared

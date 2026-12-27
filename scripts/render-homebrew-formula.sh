@@ -72,17 +72,8 @@ class ExplainshellCli < Formula
 
   def caveats
     <<~EOS
-      To enable the optional inline command-buffer widget (default key: Alt-E),
-      add the line for your shell to your shell config:
-
-        # Zsh (~/.zshrc)
-        eval "\$(explain init zsh)"
-
-        # Bash 4.0+ (~/.bashrc)
-        eval "\$(explain init bash)"
-
-        # Fish (~/.config/fish/config.fish)
-        explain init fish | source
+      To set up shell integration, see:
+        https://github.com/${REPO}#shell-integration
     EOS
   end
 

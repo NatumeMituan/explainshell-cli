@@ -2,8 +2,9 @@
 //!
 //! Used directly by `explain setup` (for `cargo install` users) and invoked by `install.sh`
 //! as the single source of truth for user-local or `--prefix` asset installation.
-//! Never edits shell RC files (`~/.zshrc`, `~/.bashrc`, etc.); prints read-only setup hints
-//! when a target directory is not yet on `PATH`/Zsh `fpath`/`manpath`.
+//! Never edits shell RC files (`~/.zshrc`, `~/.bashrc`, etc.); on install, prints read-only
+//! setup hints when a target directory is not yet on `manpath`/Zsh `fpath`, along with a
+//! link to the shell-integration docs.
 
 use std::env;
 use std::fs;
@@ -19,6 +20,10 @@ use crate::cli::Cli;
 /// Embedded `explain(1)` man page source, stamped with `CARGO_PKG_VERSION` and date by `build.rs`
 /// (shared with `explain manpage`).
 pub const MANPAGE: &str = include_str!(concat!(env!("OUT_DIR"), "/explain.1"));
+
+/// Documentation URL for setting up optional shell integration (`explain init`).
+pub const SHELL_INTEGRATION_DOCS_URL: &str =
+    "https://github.com/NatumeMituan/explainshell-cli#shell-integration";
 
 /// Options controlling `explain setup`.
 #[derive(Debug, Clone, Default)]
@@ -143,7 +148,6 @@ pub fn run_setup(opts: &SetupOptions, env: &SetupEnv) -> Result<SetupReport> {
     let mut installed_man_root: Option<PathBuf> = None;
     let mut installed_user_zsh_dir: Option<PathBuf> = None;
     let mut installed_ps1_path: Option<PathBuf> = None;
-    let mut widget_shells: Vec<Shell> = Vec::new();
 
     if !opts.no_manpage {
         let path = manpage_path(opts.prefix.as_deref(), env);
@@ -163,12 +167,6 @@ pub fn run_setup(opts: &SetupOptions, env: &SetupEnv) -> Result<SetupReport> {
             );
         }
         for shell in shells {
-            if !opts.uninstall
-                && opts.prefix.is_none()
-                && matches!(shell, Shell::Zsh | Shell::Bash | Shell::Fish)
-            {
-                widget_shells.push(shell);
-            }
             let path = completion_path(shell, opts.prefix.as_deref(), env);
             actions.push(PlannedAction {
                 kind: PlannedActionKind::Completion(shell),
@@ -288,40 +286,9 @@ pub fn run_setup(opts: &SetupOptions, env: &SetupEnv) -> Result<SetupReport> {
             ));
         }
 
-        let mut widget_snippets: Vec<&'static str> = Vec::new();
-        for shell in widget_shells {
-            match shell {
-                Shell::Zsh if !rc_mentions_explain_init(&[env.home.join(".zshrc")]) => {
-                    widget_snippets.push("  # Zsh (~/.zshrc)\n  eval \"$(explain init zsh)\"");
-                }
-                Shell::Bash
-                    if !rc_mentions_explain_init(&[
-                        env.home.join(".bashrc"),
-                        env.home.join(".bash_profile"),
-                    ]) =>
-                {
-                    widget_snippets
-                        .push("  # Bash 4.0+ (~/.bashrc)\n  eval \"$(explain init bash)\"");
-                }
-                Shell::Fish
-                    if !rc_mentions_explain_init(&[env
-                        .config_dir()
-                        .join("fish")
-                        .join("config.fish")]) =>
-                {
-                    widget_snippets.push(
-                        "  # Fish (~/.config/fish/config.fish)\n  explain init fish | source",
-                    );
-                }
-                _ => {}
-            }
-        }
-        if !widget_snippets.is_empty() {
-            report.notes.push(format!(
-                "Note: To enable the optional inline command-buffer widget (Alt-E), add to your shell config:\n{}",
-                widget_snippets.join("\n")
-            ));
-        }
+        report.notes.push(format!(
+            "Note: To set up shell integration, see:\n  {SHELL_INTEGRATION_DOCS_URL}"
+        ));
     }
 
     report.actions = actions;
@@ -594,18 +561,6 @@ fn zshrc_mentions_zfunc(home: &Path, zsh_dir: &Path) -> bool {
     })
 }
 
-fn rc_mentions_explain_init(paths: &[PathBuf]) -> bool {
-    paths.iter().any(|path| {
-        let Ok(contents) = fs::read_to_string(path) else {
-            return false;
-        };
-        contents.lines().any(|line| {
-            let trimmed = line.trim_start();
-            !trimmed.starts_with('#') && trimmed.contains("explain init")
-        })
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -751,10 +706,14 @@ mod tests {
         let report = run_setup(&opts, &env).unwrap();
         assert!(report.notes.iter().any(|n| n.contains("MANPATH")));
         assert!(report.notes.iter().any(|n| n.contains("fpath=(~/.zfunc")));
-        assert!(report.notes.iter().any(|n| n.contains("explain init zsh")));
+        assert!(report
+            .notes
+            .iter()
+            .any(|n| n.contains(SHELL_INTEGRATION_DOCS_URL)));
         assert_eq!(fs::read_to_string(&zshrc).unwrap(), "# empty rc\n");
 
-        // Suppress hints when MANPATH and .zshrc already cover the paths.
+        // Suppress MANPATH and ~/.zfunc hints when already configured;
+        // shell integration link is always emitted on install.
         env.manpath = Some(env.data_dir().join("man").to_string_lossy().into_owned());
         fs::write(
             &zshrc,
@@ -762,13 +721,16 @@ mod tests {
         )
         .unwrap();
         let report2 = run_setup(&opts, &env).unwrap();
-        assert!(
-            report2.notes.is_empty(),
-            "unexpected notes: {:?}",
+        assert_eq!(
+            report2.notes.len(),
+            1,
+            "expected only shell integration note, got: {:?}",
             report2.notes
         );
+        assert!(report2.notes[0].contains(SHELL_INTEGRATION_DOCS_URL));
 
-        // Prefix install never emits user-local ~/.zfunc or widget hints.
+        // Prefix install never emits user-local ~/.zfunc hints,
+        // but still emits the shell integration link.
         let prefix = tmp.path().join("custom");
         env.manpath = None;
         let prefix_opts = SetupOptions {
@@ -778,50 +740,54 @@ mod tests {
         };
         let report3 = run_setup(&prefix_opts, &env).unwrap();
         assert!(!report3.notes.iter().any(|n| n.contains("~/.zfunc")));
-        assert!(!report3.notes.iter().any(|n| n.contains("explain init")));
+        assert!(report3
+            .notes
+            .iter()
+            .any(|n| n.contains(SHELL_INTEGRATION_DOCS_URL)));
     }
 
     #[test]
-    fn widget_hints_for_bash_and_fish_ignore_comments_and_suppress_when_configured() {
+    fn shell_integration_link_emitted_on_install_and_omitted_on_uninstall() {
         let tmp = tempfile::tempdir().unwrap();
         let env = test_env(tmp.path());
+        let zshrc = env.home.join(".zshrc");
         let bashrc = env.home.join(".bashrc");
-        let bash_profile = env.home.join(".bash_profile");
         let fish_cfg_dir = env.config_dir().join("fish");
         fs::create_dir_all(&fish_cfg_dir).unwrap();
         let fish_cfg = fish_cfg_dir.join("config.fish");
 
-        // Commented-out lines should still trigger hints.
-        fs::write(&bashrc, "# eval \"$(explain init bash)\"\n").unwrap();
-        fs::write(&fish_cfg, "# explain init fish | source\n").unwrap();
+        let zsh_rc = "fpath=(~/.zfunc $fpath)\neval \"$(explain init zsh)\"\n";
+        let bash_rc = "eval \"$(explain init bash)\"\n";
+        let fish_rc = "explain init fish | source\n";
+        fs::write(&zshrc, zsh_rc).unwrap();
+        fs::write(&bashrc, bash_rc).unwrap();
+        fs::write(&fish_cfg, fish_rc).unwrap();
 
-        let opts = SetupOptions {
-            shells: vec![Shell::Bash, Shell::Fish],
+        let install_opts = SetupOptions {
+            shells: vec![Shell::Zsh, Shell::Bash, Shell::Fish],
             no_manpage: true,
             ..Default::default()
         };
+        let install_report = run_setup(&install_opts, &env).unwrap();
+        assert!(install_report
+            .notes
+            .iter()
+            .any(|n| n.contains(SHELL_INTEGRATION_DOCS_URL)));
+        assert_eq!(fs::read_to_string(&zshrc).unwrap(), zsh_rc);
+        assert_eq!(fs::read_to_string(&bashrc).unwrap(), bash_rc);
+        assert_eq!(fs::read_to_string(&fish_cfg).unwrap(), fish_rc);
 
-        let report = run_setup(&opts, &env).unwrap();
-        assert!(report.notes.iter().any(|n| n.contains("explain init bash")));
-        assert!(report.notes.iter().any(|n| n.contains("explain init fish")));
-        assert_eq!(
-            fs::read_to_string(&bashrc).unwrap(),
-            "# eval \"$(explain init bash)\"\n"
-        );
-        assert_eq!(
-            fs::read_to_string(&fish_cfg).unwrap(),
-            "# explain init fish | source\n"
-        );
-
-        // Configuring .bash_profile and config.fish suppresses both hints.
-        fs::write(&bash_profile, "eval \"$(explain init bash)\"\n").unwrap();
-        fs::write(&fish_cfg, "explain init fish | source\n").unwrap();
-        let report2 = run_setup(&opts, &env).unwrap();
-        assert!(
-            report2.notes.is_empty(),
-            "unexpected notes: {:?}",
-            report2.notes
-        );
+        let uninstall_opts = SetupOptions {
+            uninstall: true,
+            shells: vec![Shell::Zsh, Shell::Bash, Shell::Fish],
+            no_manpage: true,
+            ..Default::default()
+        };
+        let uninstall_report = run_setup(&uninstall_opts, &env).unwrap();
+        assert!(!uninstall_report
+            .notes
+            .iter()
+            .any(|n| n.contains(SHELL_INTEGRATION_DOCS_URL)));
     }
 
     #[test]

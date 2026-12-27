@@ -185,7 +185,7 @@ Emit the `explain(1)` manual page in `man(7)` roff format to stdout.
 
 ### `explain setup`
 
-Install or remove shell completions and the embedded `explain(1)` man page. Never edits shell RC files (`~/.zshrc`, `~/.bashrc`, etc.); prints read-only setup hints if `manpath` or Zsh `fpath` does not yet include the installed directory.
+Install or remove shell completions and the embedded `explain(1)` man page. Never edits shell RC files (`~/.zshrc`, `~/.bashrc`, etc.); on install, prints read-only setup hints if `manpath` or Zsh `fpath` does not yet include the installed directory, along with a link to the shell-integration docs.
 
 ```text
 explain setup [OPTIONS]
