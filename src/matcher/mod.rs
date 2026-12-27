@@ -700,17 +700,28 @@ fn match_simple_command(
         i += 1;
     }
 
-    // Check for OS-mismatch hints if local doc resolved but some flags were unmatched.
+    // Check for OS-mismatch or shell-mismatch hints if some flags were unmatched.
     if let Some(ref doc) = doc_opt {
-        if doc.provenance.is_local_doc() && !unmatched_flags.is_empty() {
-            resolver.maybe_add_os_mismatch_hints(
-                base_name,
-                &doc.provenance,
-                &unmatched_flags,
-                full_input,
-                ctx,
-                hints,
-            );
+        if !unmatched_flags.is_empty() {
+            if doc.provenance.is_local_doc() {
+                resolver.maybe_add_os_mismatch_hints(
+                    base_name,
+                    &doc.provenance,
+                    &unmatched_flags,
+                    full_input,
+                    ctx,
+                    hints,
+                );
+            } else if matches!(doc.provenance, SourceProvenance::ShellBuiltin { .. }) {
+                resolver.maybe_add_shell_mismatch_hints(
+                    base_name,
+                    &doc.provenance,
+                    &unmatched_flags,
+                    full_input,
+                    ctx,
+                    hints,
+                );
+            }
         }
     }
 }
@@ -933,6 +944,7 @@ mod tests {
             target_os: None,
             host_os: None,
             offline: true,
+            shell: builtins::ShellDialect::Posix,
         };
 
         let input = "echo $(date -u)";

@@ -64,7 +64,7 @@ Internally tagged by a `"kind"` field in `snake_case`:
 | `kind` | Additional fields | Description |
 |---|---|---|
 | `shell_grammar` | `topic` (string) | Shell operator, keyword, redirection, env assignment, or substitution. |
-| `shell_builtin` | `shell` (string), `name` (string) | Embedded POSIX or Bash shell builtin. |
+| `shell_builtin` | `shell` (string), `name` (string) | Embedded POSIX, Bash, Zsh, or Fish shell builtin. |
 | `local_man` | `page` (string), `section` (integer), `path` (string), `os_label` (string) | Man page extracted from the local machine. Note that `os_label` retains the full label (e.g., `"macOS 27"`) even though terminal badges shorten it to `macOS`. |
 | `local_help` | `command_path` (array of strings), `binary_path` (string), `os_label` (string) | Output extracted from sandboxed `--help` probing. |
 | `corpus` | `pack` (string), `page` (string), `section` (integer), `os_label` (string) | Entry loaded from an offline SQLite corpus pack. |
@@ -84,6 +84,7 @@ Internally tagged by a `"kind"` field in `snake_case`:
 | `code` | When it is emitted |
 |---|---|
 | `os_mismatch` | A command resolved locally, one or more flags were unmatched, and an installed corpus pack defines the missing flag. |
+| `shell_mismatch` | A command resolved as an embedded shell builtin, one or more flags were unmatched, and another shell dialect's builtin defines the missing flag. |
 | `try_target_os` | A command was not found on the host OS; suggests re-running with `--os`. |
 | `offline_mode` | `--os <other>` was requested with `--offline` and the command was not found in installed corpus packs or the remote cache. |
 

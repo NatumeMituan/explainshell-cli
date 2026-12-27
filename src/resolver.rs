@@ -2,7 +2,8 @@
 //! sandboxed `--help` probing, flat JSON caches, read-only SQLite corpus packs, and remote fetches.
 //!
 //! Key types and helpers: `SourceMode`, `ResolveContext`, `Resolver`, `locate_local_manpage`,
-//! and `detect_os_label`. Also emits `os_mismatch`, `try_target_os`, and `offline_mode` hints.
+//! `locate_local_manpage_for_shell`, and `detect_os_label`. Also emits `os_mismatch`,
+//! `shell_mismatch`, `try_target_os`, and `offline_mode` hints.
 //! See `docs/developer/resolution-and-extraction.md`.
 
 #[cfg(target_os = "linux")]
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use crate::builtins;
+use crate::builtins::{self, ShellDialect};
 use crate::extractor::help::{
     parse_help_text, probe_help, resolve_safe_binary, HelpFallbackPolicy, HELP_TIMEOUT,
 };
@@ -40,6 +41,7 @@ pub struct ResolveContext {
     pub target_os: Option<TargetOs>,
     pub host_os: Option<TargetOs>,
     pub offline: bool,
+    pub shell: ShellDialect,
 }
 
 impl ResolveContext {
@@ -187,9 +189,9 @@ impl Resolver {
         let base_cmd = raw_cmd.rsplit('/').next().unwrap_or(raw_cmd);
         let use_local = ctx.source_mode != SourceMode::Corpus && ctx.target_matches_host();
 
-        // 1. Embedded POSIX/Bash builtins (zero I/O)
+        // 1. Embedded shell builtins (zero I/O)
         if subcommands.is_empty() && use_local {
-            if let Some(doc) = builtins::lookup_builtin(base_cmd) {
+            if let Some(doc) = builtins::lookup_builtin_for_shell(base_cmd, ctx.shell) {
                 return Some(doc.clone());
             }
         }
@@ -239,7 +241,7 @@ impl Resolver {
 
         // Allow embedded shell builtins as a fallback when targeting another OS or `--source corpus`.
         if subcommands.is_empty() {
-            if let Some(doc) = builtins::lookup_builtin(base_cmd) {
+            if let Some(doc) = builtins::lookup_builtin_for_shell(base_cmd, ctx.shell) {
                 return Some(doc.clone());
             }
         }
@@ -269,7 +271,7 @@ impl Resolver {
         subcommands: &[String],
         ctx: &ResolveContext,
     ) -> Option<ParsedDoc> {
-        let (man_path, section) = locate_local_manpage(page_name)?;
+        let (man_path, section) = locate_local_manpage_for_shell(page_name, ctx.shell)?;
         let canonical = man_path.canonicalize().unwrap_or_else(|_| man_path.clone());
         let canonical_str = canonical.to_string_lossy();
         let (mtime_ns, size) = file_fingerprint(&canonical).ok()?;
@@ -422,6 +424,42 @@ impl Resolver {
         }
     }
 
+    pub fn maybe_add_shell_mismatch_hints(
+        &self,
+        cmd_name: &str,
+        builtin_source: &SourceProvenance,
+        unmatched_flags: &[String],
+        original_input: &str,
+        ctx: &ResolveContext,
+        hints: &mut Vec<Hint>,
+    ) {
+        let SourceProvenance::ShellBuiltin {
+            shell: current_label,
+            ..
+        } = builtin_source
+        else {
+            return;
+        };
+
+        for flag in unmatched_flags {
+            if let Some(other_shell) =
+                builtins::find_flag_in_other_shells(cmd_name, flag, ctx.shell, builtin_source)
+            {
+                hints.push(Hint {
+                    code: "shell_mismatch".to_string(),
+                    message: format!(
+                        "'{flag}' is not documented for shell builtin '{cmd_name}' ({current_label}), but is defined in {}.",
+                        other_shell.as_str()
+                    ),
+                    suggested_command: Some(format!(
+                        "explain --shell {} \"{original_input}\"",
+                        other_shell.as_str()
+                    )),
+                });
+            }
+        }
+    }
+
     pub fn maybe_add_unmatched_command_hint(
         &self,
         cmd_name: &str,
@@ -469,13 +507,19 @@ impl Resolver {
 
 /// Locates a local manpage path and section using priority `1, 8, 6, 5`.
 pub fn locate_local_manpage(name: &str) -> Option<(PathBuf, u8)> {
+    locate_local_manpage_for_shell(name, ShellDialect::Posix)
+}
+
+/// Locates a local manpage path and section using priority `1, 8, 6, 5`,
+/// appending Fish's bundled manpage directories when `shell == ShellDialect::Fish`.
+pub fn locate_local_manpage_for_shell(name: &str, shell: ShellDialect) -> Option<(PathBuf, u8)> {
     // Reject suspicious names containing path separators.
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
         return None;
     }
 
     // Check `MANPATH` directories directly first (fast, avoids spawning `man`).
-    let man_dirs = candidate_man_roots();
+    let man_dirs = candidate_man_roots(shell);
     for section in [1u8, 8, 6, 5] {
         for root in &man_dirs {
             let sec_dir = root.join(format!("man{section}"));
@@ -511,7 +555,7 @@ pub fn locate_local_manpage(name: &str) -> Option<(PathBuf, u8)> {
     None
 }
 
-fn candidate_man_roots() -> Vec<PathBuf> {
+fn candidate_man_roots(shell: ShellDialect) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(mp) = std::env::var("MANPATH") {
         for part in mp.split(':') {
@@ -528,6 +572,18 @@ fn candidate_man_roots() -> Vec<PathBuf> {
         let p = PathBuf::from(default);
         if p.is_dir() && !roots.contains(&p) {
             roots.push(p);
+        }
+    }
+    if shell == ShellDialect::Fish {
+        for fish_dir in [
+            "/opt/homebrew/share/fish/man",
+            "/usr/local/share/fish/man",
+            "/usr/share/fish/man",
+        ] {
+            let p = PathBuf::from(fish_dir);
+            if p.is_dir() && !roots.contains(&p) {
+                roots.push(p);
+            }
         }
     }
     roots
@@ -588,6 +644,7 @@ mod tests {
             target_os: None,
             host_os: Some(TargetOs::Macos),
             offline: true,
+            shell: ShellDialect::Posix,
         };
         let mut explicit_same = base_default.clone();
         explicit_same.target_os = Some(TargetOs::Macos);

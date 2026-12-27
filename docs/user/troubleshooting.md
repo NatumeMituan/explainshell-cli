@@ -25,6 +25,15 @@ explain --format diagram "tar -xzf app.tgz"
 3. **No local man page and `--help` probing is disabled or blocked.** See the `--help` question below.
 4. **Custom or wrapper script** without documentation.
 
+### Why does a shell builtin flag show `[unmatched]` (e.g., `type -q git`)?
+
+Builtin flags differ across shells (for example, `-q` is a Fish `type` flag, `-w` is a Zsh `type` flag, and `-P` is a Bash/Fish `type` flag). `explain` auto-detects the active shell from its parent process first and then `$SHELL`, falling back to `posix`. When a flag belongs to another dialect, `explain` prints a `shell_mismatch` hint. Override detection explicitly with `--shell`:
+
+```sh
+explain --shell fish "type -q git"
+explain --shell bash "type -P git"
+```
+
 ### Why do BSD and GNU flags differ (e.g., `sed --in-place` on macOS)?
 
 By default, `explain` uses your **local** man pages so explanations match the tool actually installed on your machine. On macOS, BSD `sed` does not have `--in-place`:
@@ -106,8 +115,8 @@ Make sure you quoted the whole command string properly (for example, wrap comman
 Check these three things:
 
 1. **Wrong path on macOS:** Unless `XDG_CONFIG_HOME` is set, macOS reads `~/Library/Application Support/explainshell-cli/config.toml`—**not** `~/.config/explainshell-cli/config.toml`.
-2. **Invalid TOML or wrong type:** `explain` silently ignores unreadable or malformed `config.toml` files and falls back to defaults without printing an error. Unrecognized string values for `default_format` or `help_fallback` also silently fall back to `"auto"`.
-3. **Key name or unsupported key:** Only `corpus_order`, `help_fallback`, `default_format`, `os_label`, and `online_fallback` exist. There are no `color` or `width` keys.
+2. **Invalid TOML or wrong type:** `explain` silently ignores unreadable or malformed `config.toml` files and falls back to defaults without printing an error. Unrecognized string values for `default_format`, `help_fallback`, or `shell` also silently fall back to `"auto"`.
+3. **Key name or unsupported key:** Only `corpus_order`, `help_fallback`, `default_format`, `shell`, `os_label`, and `online_fallback` exist. There are no `color` or `width` keys.
 
 See [Configuration](configuration.md) for the exact table and example file.
 

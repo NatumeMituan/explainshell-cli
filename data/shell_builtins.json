@@ -488,6 +488,182 @@
       "shell": "posix",
       "summary": "print accumulated user and system CPU times for shell and children",
       "options": []
+    },
+    {
+      "name": "type",
+      "shell": "bash",
+      "summary": "describe how each command name would be interpreted by bash",
+      "options": [
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "display all locations containing an executable, alias, builtin, or function" },
+        { "short": ["-f"], "long": [], "arg": null, "cardinality": "none", "summary": "suppress shell function lookup" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "print path to disk file if type -t would return file" },
+        { "short": ["-P"], "long": [], "arg": null, "cardinality": "none", "summary": "force a PATH search for an executable file, ignoring aliases, builtins, and functions" },
+        { "short": ["-t"], "long": [], "arg": null, "cardinality": "none", "summary": "print single word type (alias, keyword, function, builtin, file)" }
+      ]
+    },
+    {
+      "name": "type",
+      "shell": "zsh",
+      "summary": "describe how each command name would be interpreted by zsh (equivalent to whence -v)",
+      "options": [
+        { "short": ["-w"], "long": [], "arg": null, "cardinality": "none", "summary": "print command type word (alias, builtin, command, function, hashed, reserved, none)" },
+        { "short": ["-f"], "long": [], "arg": null, "cardinality": "none", "summary": "display the contents of a shell function" },
+        { "short": ["-p"], "long": [], "arg": null, "cardinality": "none", "summary": "force a PATH search even if name is an alias, reserved word, function, or builtin" },
+        { "short": ["-a"], "long": [], "arg": null, "cardinality": "none", "summary": "display all occurrences of name throughout the command path" },
+        { "short": ["-m"], "long": [], "arg": null, "cardinality": "none", "summary": "treat arguments as patterns and display matching commands" },
+        { "short": ["-s"], "long": [], "arg": null, "cardinality": "none", "summary": "also print the symlink-free pathname if pathname contains symlinks" },
+        { "short": ["-S"], "long": [], "arg": null, "cardinality": "none", "summary": "print each intermediate symlink resolution step" },
+        { "short": ["-x"], "long": [], "arg": "NUM", "cardinality": "required", "summary": "expand tabs to NUM spaces when outputting shell functions" }
+      ]
+    },
+    {
+      "name": "type",
+      "shell": "fish",
+      "summary": "locate a command and describe how fish would interpret it",
+      "options": [
+        { "short": ["-a"], "long": ["--all"], "arg": null, "cardinality": "none", "summary": "print all possible definitions of the specified names" },
+        { "short": ["-s"], "long": ["--short"], "arg": null, "cardinality": "none", "summary": "omit function definitions when printing command descriptions" },
+        { "short": ["-f"], "long": ["--no-functions"], "arg": null, "cardinality": "none", "summary": "suppress function lookup" },
+        { "short": ["-t"], "long": ["--type"], "arg": null, "cardinality": "none", "summary": "print single word type (function, builtin, implicit-cd, or file)" },
+        { "short": ["-p"], "long": ["--path"], "arg": null, "cardinality": "none", "summary": "print path to executable file or autoloaded function script" },
+        { "short": ["-P"], "long": ["--force-path"], "arg": null, "cardinality": "none", "summary": "search PATH for executable file, ignoring functions and builtins" },
+        { "short": ["-q"], "long": ["--query", "--quiet"], "arg": null, "cardinality": "none", "summary": "suppress all output and indicate result via exit status" },
+        { "short": [], "long": ["--color"], "arg": "WHEN", "cardinality": "required", "summary": "control syntax highlighting colors for function definitions (auto, always, never)" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for type" }
+      ]
+    },
+    {
+      "name": "set",
+      "shell": "fish",
+      "summary": "display, set, or erase fish shell variables",
+      "options": [
+        { "short": ["-U"], "long": ["--universal"], "arg": null, "cardinality": "none", "summary": "use universal variable scope (shared across all fish sessions)" },
+        { "short": ["-f"], "long": ["--function"], "arg": null, "cardinality": "none", "summary": "use function variable scope" },
+        { "short": ["-l"], "long": ["--local"], "arg": null, "cardinality": "none", "summary": "use local block variable scope" },
+        { "short": ["-g"], "long": ["--global"], "arg": null, "cardinality": "none", "summary": "use global variable scope" },
+        { "short": ["-x"], "long": ["--export"], "arg": null, "cardinality": "none", "summary": "export variable to child processes" },
+        { "short": ["-u"], "long": ["--unexport"], "arg": null, "cardinality": "none", "summary": "do not export variable to child processes" },
+        { "short": [], "long": ["--path"], "arg": null, "cardinality": "none", "summary": "treat variable as a colon-delimited path variable" },
+        { "short": [], "long": ["--unpath"], "arg": null, "cardinality": "none", "summary": "stop treating variable as a path variable" },
+        { "short": ["-a"], "long": ["--append"], "arg": null, "cardinality": "none", "summary": "append values to the variable" },
+        { "short": ["-p"], "long": ["--prepend"], "arg": null, "cardinality": "none", "summary": "prepend values to the variable" },
+        { "short": ["-e"], "long": ["--erase"], "arg": null, "cardinality": "none", "summary": "erase the specified variable(s)" },
+        { "short": ["-q"], "long": ["--query"], "arg": null, "cardinality": "none", "summary": "test whether the specified variable(s) are defined" },
+        { "short": ["-n"], "long": ["--names"], "arg": null, "cardinality": "none", "summary": "list only the names of defined variables" },
+        { "short": ["-S"], "long": ["--show"], "arg": null, "cardinality": "none", "summary": "show detailed scope and value information for variables" },
+        { "short": ["-L"], "long": ["--long"], "arg": null, "cardinality": "none", "summary": "do not abbreviate long values when printing" },
+        { "short": [], "long": ["--no-event"], "arg": null, "cardinality": "none", "summary": "suppress variable change events" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for set" }
+      ]
+    },
+    {
+      "name": "command",
+      "shell": "fish",
+      "summary": "run an external program bypassing fish functions and builtins",
+      "options": [
+        { "short": ["-a"], "long": ["--all"], "arg": null, "cardinality": "none", "summary": "print all matching commands found in PATH" },
+        { "short": ["-q"], "long": ["--query", "--quiet"], "arg": null, "cardinality": "none", "summary": "suppress output and return 0 if command exists, 127 otherwise" },
+        { "short": ["-s", "-v"], "long": ["--search"], "arg": null, "cardinality": "none", "summary": "print path of external command that would be executed" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for command" }
+      ]
+    },
+    {
+      "name": "builtin",
+      "shell": "fish",
+      "summary": "run a fish builtin bypassing functions with the same name",
+      "options": [
+        { "short": ["-n"], "long": ["--names"], "arg": null, "cardinality": "none", "summary": "list the names of all defined fish builtins" },
+        { "short": ["-q"], "long": ["--query"], "arg": null, "cardinality": "none", "summary": "test whether any of the specified builtins exist" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for builtin" }
+      ]
+    },
+    {
+      "name": "read",
+      "shell": "fish",
+      "summary": "read a line of input into fish shell variables",
+      "options": [
+        { "short": ["-U"], "long": ["--universal"], "arg": null, "cardinality": "none", "summary": "use universal variable scope (shared across all fish sessions)" },
+        { "short": ["-f"], "long": ["--function"], "arg": null, "cardinality": "none", "summary": "use function variable scope" },
+        { "short": ["-l"], "long": ["--local"], "arg": null, "cardinality": "none", "summary": "use local block variable scope" },
+        { "short": ["-g"], "long": ["--global"], "arg": null, "cardinality": "none", "summary": "use global variable scope" },
+        { "short": ["-x"], "long": ["--export"], "arg": null, "cardinality": "none", "summary": "export variable to child processes" },
+        { "short": ["-u"], "long": ["--unexport"], "arg": null, "cardinality": "none", "summary": "do not export variable to child processes" },
+        { "short": ["-s"], "long": ["--silent"], "arg": null, "cardinality": "none", "summary": "mask typed characters with asterisks (for passwords)" },
+        { "short": ["-c"], "long": ["--command"], "arg": "CMD", "cardinality": "required", "summary": "set initial text in the interactive input buffer" },
+        { "short": ["-p"], "long": ["--prompt"], "arg": "PROMPT_CMD", "cardinality": "required", "summary": "use output of shell command as interactive prompt" },
+        { "short": ["-P"], "long": ["--prompt-str"], "arg": "PROMPT_STR", "cardinality": "required", "summary": "use literal string as interactive prompt" },
+        { "short": ["-R"], "long": ["--right-prompt"], "arg": "CMD", "cardinality": "required", "summary": "use output of shell command as right prompt" },
+        { "short": ["-S"], "long": ["--shell"], "arg": null, "cardinality": "none", "summary": "enable shell syntax highlighting and tab completion" },
+        { "short": ["-d"], "long": ["--delimiter"], "arg": "DELIM", "cardinality": "required", "summary": "split input on exact delimiter string" },
+        { "short": ["-n"], "long": ["--nchars"], "arg": "NCHARS", "cardinality": "required", "summary": "return after reading NCHARS characters" },
+        { "short": ["-t"], "long": ["--tokenize", "--tokenize-raw"], "arg": null, "cardinality": "none", "summary": "split input using fish shell tokenization rules" },
+        { "short": ["-a"], "long": ["--list", "--array"], "arg": null, "cardinality": "none", "summary": "store split result as a list in a single variable" },
+        { "short": ["-z"], "long": ["--null"], "arg": null, "cardinality": "none", "summary": "use NUL character instead of newline as line terminator" },
+        { "short": ["-L"], "long": ["--line"], "arg": null, "cardinality": "none", "summary": "read a single line without backslash continuation" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for read" }
+      ]
+    },
+    {
+      "name": "echo",
+      "shell": "fish",
+      "summary": "display a line of text",
+      "options": [
+        { "short": ["-n"], "long": [], "arg": null, "cardinality": "none", "summary": "do not output a trailing newline" },
+        { "short": ["-s"], "long": [], "arg": null, "cardinality": "none", "summary": "do not separate arguments with spaces" },
+        { "short": ["-e"], "long": [], "arg": null, "cardinality": "none", "summary": "enable interpretation of backslash escapes" },
+        { "short": ["-E"], "long": [], "arg": null, "cardinality": "none", "summary": "disable interpretation of backslash escapes" }
+      ]
+    },
+    {
+      "name": "jobs",
+      "shell": "fish",
+      "summary": "print currently running background jobs",
+      "options": [
+        { "short": ["-c"], "long": ["--command"], "arg": null, "cardinality": "none", "summary": "print command name for each process in jobs" },
+        { "short": ["-g"], "long": ["--group"], "arg": null, "cardinality": "none", "summary": "print only the process group ID of each job" },
+        { "short": ["-l"], "long": ["--last"], "arg": null, "cardinality": "none", "summary": "print only the last job started" },
+        { "short": ["-p"], "long": ["--pid"], "arg": null, "cardinality": "none", "summary": "print the process ID for each process in jobs" },
+        { "short": ["-q"], "long": ["--query", "--quiet"], "arg": null, "cardinality": "none", "summary": "suppress output and report job presence via exit status" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for jobs" }
+      ]
+    },
+    {
+      "name": "alias",
+      "shell": "fish",
+      "summary": "create a fish function wrapping a command",
+      "options": [
+        { "short": ["-s"], "long": ["--save"], "arg": null, "cardinality": "none", "summary": "save the generated function to fish configuration via funcsave" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for alias" }
+      ]
+    },
+    {
+      "name": "pwd",
+      "shell": "fish",
+      "summary": "output the current working directory",
+      "options": [
+        { "short": ["-L"], "long": ["--logical"], "arg": null, "cardinality": "none", "summary": "output logical working directory without resolving symlinks" },
+        { "short": ["-P"], "long": ["--physical"], "arg": null, "cardinality": "none", "summary": "output physical working directory with symlinks resolved" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for pwd" }
+      ]
+    },
+    {
+      "name": "umask",
+      "shell": "fish",
+      "summary": "set or get the file creation permission mask",
+      "options": [
+        { "short": ["-S"], "long": ["--symbolic"], "arg": null, "cardinality": "none", "summary": "print mask in symbolic form instead of octal" },
+        { "short": ["-p"], "long": ["--as-command"], "arg": null, "cardinality": "none", "summary": "output mask in reusable command form" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for umask" }
+      ]
+    },
+    {
+      "name": "wait",
+      "shell": "fish",
+      "summary": "wait for background jobs to complete",
+      "options": [
+        { "short": ["-n"], "long": ["--any"], "arg": null, "cardinality": "none", "summary": "return as soon as the first job completes" },
+        { "short": ["-h"], "long": ["--help"], "arg": null, "cardinality": "none", "summary": "display help for wait" }
+      ]
     }
   ]
 }

@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use explainshell_cli::builtins::ShellDialect;
 use explainshell_cli::extractor::help::HelpFallbackPolicy;
 use explainshell_cli::matcher;
 use explainshell_cli::model::SourceProvenance;
@@ -102,6 +103,7 @@ fn recall_benchmark_50_plus_commands() {
         target_os: None,
         host_os: None,
         offline: true,
+        shell: ShellDialect::Posix,
     };
 
     let mut total_spans = 0usize;

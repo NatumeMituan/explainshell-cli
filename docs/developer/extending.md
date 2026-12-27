@@ -36,7 +36,7 @@ All embedded shell documentation lives in [`data/shell_builtins.json`](../../dat
    - `operators`: map from operator token to summary.
    - `redirections`: map from exact redirection string to summary (generic fd patterns live in `builtins::explain_redirection`).
    - `keywords`: map from reserved word to summary.
-   - `builtins`: array of `{ name, shell, summary, options: [{ short, long, arg, cardinality, summary }] }`.
+   - `builtins`: array of `{ name, shell, summary, options: [{ short, long, arg, cardinality, summary }] }`, indexed by `(ShellDialect, name)` (`posix`, `bash`, `zsh`, `fish`) and resolved via `lookup_builtin_for_shell`.
 2. If you add a new generic redirection syntax (not just an exact lookup), update `explain_redirection` in `src/builtins.rs` (and `is_redir_operator` in `src/parser.rs` if `brush-parser` emits it as an operator).
 3. If you add a reserved keyword, `src/parser.rs` automatically picks it up via `builtins::lookup_keyword`.
 

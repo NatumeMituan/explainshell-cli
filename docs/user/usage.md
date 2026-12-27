@@ -139,7 +139,7 @@ Every span ends with a bracketed badge showing exactly where the explanation cam
 | Badge | Meaning |
 |---|---|
 | `[shell: &&]` / `[shell: grammar]` | Built-in shell operator, keyword, redirection, env assignment, or substitution. |
-| `[shell builtin: set (posix)]` | Built-in shell command (POSIX or Bash) bundled with `explain`. |
+| `[shell builtin: set (posix)]` | Built-in shell command (POSIX, Bash, Zsh, or Fish) bundled with `explain`. |
 | `[local man: tar(1) · macOS]` | Man page installed on your machine (matches your actual OS flags). |
 | `[local --help: docker compose up]` | Parsed from the installed binary's `--help` output. |
 | `[corpus: ubuntu-24.04 · systemctl(1)]` | Loaded from an installed offline SQLite corpus pack. |
@@ -164,6 +164,8 @@ hint: 'systemctl' was not found on macOS 27. If this command is for another OS, 
 ```
 
 When an installed corpus pack defines a flag that your local man page does not (for example, GNU `sed --in-place` on macOS), `explain` emits an `os_mismatch` hint suggesting `explain --corpus <pack> "<command>"`.
+
+When a shell builtin flag is missing from the active shell dialect but defined in another (for example, running `explain --shell posix "type -q git"` when `-q` belongs to Fish's `type`), `explain` emits a `shell_mismatch` hint suggesting `explain --shell <dialect> "<command>"`.
 
 ## Display options
 

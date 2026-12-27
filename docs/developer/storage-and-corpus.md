@@ -37,6 +37,7 @@ If `ProjectDirs::from` returns `None`, relative `.config/explainshell-cli`, `.ca
 | `corpus_order` | `Vec<String>` | `[]` | Priority order for corpus packs when `--corpus` is omitted. |
 | `help_fallback` | `Option<String>` | `None` → `Auto` | `"always"`, `"never"`, or `"auto"` (unrecognized values silently map to `Auto`). |
 | `default_format` | `Option<String>` | `None` → `Auto` | `"diagram"`, `"plain"`, `"json"`, or `"auto"` (unrecognized values silently map to `Auto`). |
+| `shell` | `Option<String>` | `None` → auto-detect | `"posix"` (`"sh"`, `"dash"`), `"bash"`, `"zsh"`, `"fish"`, or `"auto"` (unrecognized values silently fall back to `ShellDialect::detect()`). |
 | `os_label` | `Option<String>` | `None` | Overrides `detect_os_label()` in provenance tags. |
 | `online_fallback` | `Option<bool>` | `None` | `false` forces `ctx.offline = true` (`cli.offline \|\| config.online_fallback == Some(false)`). Still reads `RemoteCache` unless `--no-cache`; does not affect `corpus fetch` / `install`. |
 

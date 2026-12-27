@@ -13,8 +13,8 @@ First, `resolve_with_subcommands` checks up to 2 hyphenated subcommand tokens (`
 In `resolve_command`, lookup depends on whether `--os` matches the host OS (omitting `--os` behaves identically to passing `--os <host_os>`):
 
 ### Default or `--os <host_os>` (`target_matches_host() == true`)
-1. **Embedded shell grammar & builtins** (`data/shell_builtins.json`) — zero I/O (only when `subcommands.is_empty()` and `source_mode != Corpus`).
-2. **Local `man` page (with local JSON cache)** — `resolve_local_man` locates the file first (searching `MANPATH`, then `/opt/homebrew/share/man`, `/usr/local/share/man`, `/usr/share/man`, rejecting empty/`.`/`..` or names containing `/` or `\`, and finally falling back to `man -w <section> <name>`). Section priority is **`1, 8, 6, 5`** so user/admin commands always win over C library section `3`. Before extracting, it stats the canonical file and checks `$XDG_CACHE_HOME/.../local/<sha256>.json` (keyed with `"local_man"`). Extracted docs are written through to the local JSON cache even when `--no-cache` bypassed reading.
+1. **Embedded shell grammar & builtins** (`data/shell_builtins.json`) — zero I/O (only when `subcommands.is_empty()` and `source_mode != Corpus`). Uses the active `ShellDialect` (from `--shell`, `config.toml` `shell`, parent shell process, or `$SHELL`, defaulting to `posix`).
+2. **Local `man` page (with local JSON cache)** — `resolve_local_man` locates the file first (searching `MANPATH`, then `/opt/homebrew/share/man`, `/usr/local/share/man`, `/usr/share/man`, and—when `shell == ShellDialect::Fish`—`/opt/homebrew/share/fish/man`, `/usr/local/share/fish/man`, `/usr/share/fish/man`; rejecting empty/`.`/`..` or names containing `/` or `\`, and finally falling back to `man -w <section> <name>`). Section priority is **`1, 8, 6, 5`** so user/admin commands always win over C library section `3`. Before extracting, it stats the canonical file and checks `$XDG_CACHE_HOME/.../local/<sha256>.json` (keyed with `"local_man"`). Extracted docs are written through to the local JSON cache even when `--no-cache` bypassed reading.
 3. **Local `--help` fallback (with local JSON cache)** — runs only when no local `man` page matches and `--help-fallback` allows it (Section 4). Resolves and stats the binary first, checks the local JSON cache (keyed with `"local_help"`), and writes through only when at least one of `options`, `subcommands`, or `summary` is non-empty.
 4. **Installed SQLite corpus packs** — opened lazily read-only in `--corpus` or `config.toml` `corpus_order` priority, followed by any remaining installed packs.
 5. **Remote JSON cache / upstream fetch for the host OS** — when `source_mode == Auto`, checks `$XDG_CACHE_HOME/.../remote/{raw,parsed}/<os>/<name>.json` (unless `--no-cache`, reparsing offline from `remote/raw/` if `remote/parsed/` was swept after an extractor change) and, unless `--offline` (or `online_fallback = false`), fetches the host OS's manpage from its official upstream server and writes through to both `remote/raw/` and `remote/parsed/`.
@@ -49,8 +49,9 @@ Default sections for single-page fetches: `1, 8, 6, 5`.
 
 - **OS label (`detect_os_label`):** Cached once per process via `OnceLock` — `macOS <major>` via `sw_vers -productVersion` (fallback `"macOS"`) on macOS, `PRETTY_NAME` from `/etc/os-release` (fallback `"Linux"`) on Linux, or `std::env::consts::OS` elsewhere. Overridable via `os_label` in `config.toml`.
 - **Host OS detection (`TargetOs::detect_host`):** `Macos` on macOS, `Freebsd` on FreeBSD, and on Linux maps `/etc/os-release` `ID=` (`ubuntu|debian|linuxmint|pop` → `Ubuntu`, `arch|manjaro|endeavouros` → `Arch`, others → `None`).
-- **Hint codes (complete list of 3 emitted in `src/resolver.rs`):**
+- **Hint codes (complete list of 4 emitted in `src/resolver.rs`):**
   - `os_mismatch`: emitted per unmatched flag when a command resolved from a local doc (`LocalMan` or `LocalHelp`) and a candidate corpus pack defines that flag.
+  - `shell_mismatch`: emitted per unmatched flag when a command resolved as an embedded `ShellBuiltin` and another shell dialect's builtin defines that flag.
   - `try_target_os`: emitted when a command is unmatched on the host OS; `suggested_command` picks `TargetOs::default_alternative()` (`ubuntu` on macOS/FreeBSD, `macos` on Ubuntu/Arch).
   - `offline_mode`: emitted when `--os <other_os> --offline` cannot find a command in offline packs or remote cache.
 
@@ -58,12 +59,17 @@ Default sections for single-page fetches: `1, 8, 6, 5`.
 
 ## 2. Embedded Shell Grammar & Builtins (`data/shell_builtins.json`, `src/builtins.rs`)
 
-Compiled directly into the binary via `include_str!` and indexed once via `OnceLock`:
+Compiled directly into the binary via `include_str!` and indexed once via `OnceLock` by `(ShellDialect, name)`:
 
 - **Operators (8):** `|`, `|&`, `&&`, `||`, `;`, `&`, `!`, `--`.
 - **Keywords (16):** `if`, `then`, `elif`, `else`, `fi`, `for`, `in`, `do`, `done`, `while`, `until`, `case`, `esac`, `select`, `function`, `coproc`.
 - **Redirections (17 exact keys + generic fd parser):** `>`, `>>`, `<`, `<>`, `>|`, `>&`, `<&`, `&>`, `&>>`, `<<<`, `<<`, `<<-`, `2>/dev/null`, `2>&1`, `>/dev/null`, `1>/dev/null`, `&>/dev/null`, plus generic handling for `N>file`, `N>>file`, `N>&M`, `N<file`, `N>|file`, `N<>file`, `N<&M`, `&>`, `&>>`, `<<<`, `<<`, `<<-`.
-- **Builtins (51):** `cd`, `export`, `echo`, `printf`, `set`, `unset`, `read`, `eval`, `exec`, `source`, `.`, `test`, `[`, `[[`, `trap`, `alias`, `unalias`, `local`, `declare`, `typeset`, `readonly`, `return`, `exit`, `break`, `continue`, `shift`, `pwd`, `umask`, `ulimit`, `wait`, `kill`, `jobs`, `fg`, `bg`, `true`, `false`, `:`, `type`, `command`, `builtin`, `hash`, `shopt`, `pushd`, `popd`, `dirs`, `getopts`, `let`, `history`, `mapfile`, `readarray`, `times`.
+- **Builtins (64 entries across 51 command names):**
+  - Base POSIX/Bash (51): `cd`, `export`, `echo`, `printf`, `set`, `unset`, `read`, `eval`, `exec`, `source`, `.`, `test`, `[`, `[[`, `trap`, `alias`, `unalias`, `local`, `declare`, `typeset`, `readonly`, `return`, `exit`, `break`, `continue`, `shift`, `pwd`, `umask`, `ulimit`, `wait`, `kill`, `jobs`, `fg`, `bg`, `true`, `false`, `:`, `type`, `command`, `builtin`, `hash`, `shopt`, `pushd`, `popd`, `dirs`, `getopts`, `let`, `history`, `mapfile`, `readarray`, `times`.
+  - Bash override (1): `type`.
+  - Zsh override (1): `type`.
+  - Fish overrides (11): `type`, `set`, `command`, `builtin`, `read`, `echo`, `jobs`, `alias`, `pwd`, `umask`, `wait`.
+- **Shell dialect lookup order:** `posix` → `[posix, bash]`; `bash` → `[bash, posix]`; `zsh` → `[zsh, posix, bash]`; `fish` → `[fish, posix, bash]`. Auto-detection checks the parent process name (`proc_name` on macOS, `/proc/<ppid>/comm` on Linux) before `$SHELL`, defaulting to `posix`.
 
 ---
 

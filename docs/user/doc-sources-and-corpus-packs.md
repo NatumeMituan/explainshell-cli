@@ -32,6 +32,7 @@ flowchart TD
 | Flag | Effect |
 |---|---|
 | `--os <OS>` | Target `ubuntu`, `arch`, `freebsd`, or `macos` (see aliases below). Passing your host OS behaves identically to omitting `--os`. |
+| `--shell <SHELL>` | Target `auto`, `posix`, `bash`, `zsh`, or `fish` for embedded builtins and Fish-bundled local man pages. `auto` checks the parent shell process first, then `$SHELL`. |
 | `--offline` | Disables all upstream HTTP requests for this run. Still reads local docs, cached remote pages, and installed corpus packs. |
 | `--source local` | Stops after local `man` and `--help` (never opens corpus packs or makes HTTP requests). |
 | `--source corpus` | Skips local `man` and `--help`, using corpus packs (and remote lookup when targeting another OS, or for hyphenated subcommands like `git-commit`). |

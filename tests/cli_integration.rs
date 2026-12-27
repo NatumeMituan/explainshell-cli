@@ -755,6 +755,7 @@ fn explain_can_explain_itself_using_bundled_manpage() {
         "--source",
         "--corpus",
         "--os",
+        "--shell",
         "--help-fallback",
     ];
     let bool_flags = [
@@ -1210,4 +1211,231 @@ fn init_scripts_pass_real_shell_syntax_and_smoke_checks() {
             "expected fish bind output to contain _explain_buffer_widget: {stdout}"
         );
     }
+}
+
+#[test]
+fn shell_flag_resolves_fish_type_and_passthrough() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    for args in [
+        vec!["--shell", "fish", "--format", "json", "type -q git"],
+        vec![
+            "--shell", "fish", "--format", "json", "--", "type", "-q", "git",
+        ],
+    ] {
+        let out = cargo_bin_cmd!("explain")
+            .env("XDG_CONFIG_HOME", &cfg)
+            .env("XDG_CACHE_HOME", &cache)
+            .env("XDG_DATA_HOME", &data)
+            .args(&args)
+            .assert()
+            .success();
+
+        let json: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+        let spans = json["spans"].as_array().unwrap();
+        assert_eq!(spans.len(), 3, "expected 3 spans for {args:?}: {json}");
+        for s in spans {
+            assert_eq!(s["source"]["kind"], "shell_builtin", "span: {s}");
+            assert_eq!(s["source"]["shell"], "fish", "span: {s}");
+            assert_eq!(s["source"]["name"], "type", "span: {s}");
+            assert_ne!(s["kind"], "unmatched", "span: {s}");
+        }
+        assert!(
+            spans
+                .iter()
+                .any(|s| s["text"] == "-q" && s["kind"] == "short_flag"),
+            "expected -q short_flag span: {json}"
+        );
+        assert!(
+            json["hints"].as_array().unwrap().is_empty(),
+            "expected no hints: {json}"
+        );
+    }
+}
+
+#[test]
+fn shell_auto_detection_uses_env_shell_fallback() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    let fish_out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/opt/homebrew/bin/fish")
+        .args(["--format", "json", "type -q git"])
+        .assert()
+        .success();
+    let fish_json: Value = serde_json::from_slice(&fish_out.get_output().stdout).unwrap();
+    let q_span = fish_json["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["text"] == "-q")
+        .unwrap();
+    assert_eq!(q_span["kind"], "short_flag");
+    assert_eq!(q_span["source"]["shell"], "fish");
+
+    let set_out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/opt/homebrew/bin/fish")
+        .args(["--format", "json", "set -gx FOO bar"])
+        .assert()
+        .success();
+    let set_json: Value = serde_json::from_slice(&set_out.get_output().stdout).unwrap();
+    let set_spans = set_json["spans"].as_array().unwrap();
+    assert!(set_spans.iter().any(|s| {
+        s["text"] == "g" && s["kind"] == "short_flag" && s["source"]["shell"] == "fish"
+    }));
+    assert!(set_spans.iter().any(|s| {
+        s["text"] == "x" && s["kind"] == "short_flag" && s["source"]["shell"] == "fish"
+    }));
+
+    let bash_out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/bin/bash")
+        .args(["--format", "json", "type -P git"])
+        .assert()
+        .success();
+    let bash_json: Value = serde_json::from_slice(&bash_out.get_output().stdout).unwrap();
+    let p_span = bash_json["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["text"] == "-P")
+        .unwrap();
+    assert_eq!(p_span["kind"], "short_flag");
+    assert_eq!(p_span["source"]["shell"], "bash");
+}
+
+#[test]
+fn shell_auto_detection_prefers_parent_fish_over_shell_env() {
+    use std::process::{Command, Stdio};
+
+    let fish_available = Command::new("fish")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !fish_available {
+        return;
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+    let bin = assert_cmd::cargo::cargo_bin!("explain");
+    let script = format!("'{}' --format json 'type -q git'", bin.display());
+
+    let out = Command::new("fish")
+        .args(["--no-config", "-c", &script])
+        .env("HOME", tmp.path())
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/bin/zsh")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "fish execution failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let q_span = json["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["text"] == "-q")
+        .unwrap();
+    assert_eq!(q_span["kind"], "short_flag", "json: {json}");
+    assert_eq!(q_span["source"]["shell"], "fish", "json: {json}");
+}
+
+#[test]
+fn shell_mismatch_hints_suggest_correct_dialect() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    let out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["--shell", "posix", "--format", "json", "type -q git"])
+        .assert()
+        .success();
+    let json: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    let hints = json["hints"].as_array().unwrap();
+    assert!(
+        hints.iter().any(|h| h["code"] == "shell_mismatch"
+            && h["suggested_command"] == "explain --shell fish \"type -q git\""),
+        "expected fish shell_mismatch hint, got: {json}"
+    );
+
+    let out2 = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args(["--shell", "fish", "--format", "json", "set -euo pipefail"])
+        .assert()
+        .success();
+    let json2: Value = serde_json::from_slice(&out2.get_output().stdout).unwrap();
+    let hints2 = json2["hints"].as_array().unwrap();
+    assert!(
+        hints2.iter().any(|h| h["code"] == "shell_mismatch"
+            && h["suggested_command"] == "explain --shell posix \"set -euo pipefail\""),
+        "expected posix shell_mismatch hint, got: {json2}"
+    );
+}
+
+#[test]
+fn config_shell_setting_and_cli_overrides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+    let cfg_dir = Path::new(&cfg).join("explainshell-cli");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(cfg_dir.join("config.toml"), "shell = \"fish\"\n").unwrap();
+
+    // Default run picks up shell = "fish" from config.toml even when SHELL is /bin/sh.
+    let fish_out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/bin/sh")
+        .args(["--format", "json", "type -q git"])
+        .assert()
+        .success();
+    let fish_json: Value = serde_json::from_slice(&fish_out.get_output().stdout).unwrap();
+    assert_eq!(fish_json["spans"][0]["source"]["shell"], "fish");
+
+    // --shell posix overrides config.toml.
+    let posix_out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/bin/sh")
+        .args(["--shell", "posix", "--format", "json", "type -q git"])
+        .assert()
+        .success();
+    let posix_json: Value = serde_json::from_slice(&posix_out.get_output().stdout).unwrap();
+    assert_eq!(posix_json["spans"][0]["source"]["shell"], "posix");
+
+    // --shell auto overrides config.toml and falls back to $SHELL (/bin/sh -> posix).
+    let auto_out = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("SHELL", "/bin/sh")
+        .args(["--shell", "auto", "--format", "json", "type -q git"])
+        .assert()
+        .success();
+    let auto_json: Value = serde_json::from_slice(&auto_out.get_output().stdout).unwrap();
+    assert_eq!(auto_json["spans"][0]["source"]["shell"], "posix");
 }

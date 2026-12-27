@@ -12,6 +12,7 @@ use clap_complete::Shell;
 use directories::ProjectDirs;
 use serde::Deserialize;
 
+use crate::builtins::ShellDialect;
 use crate::extractor::help::HelpFallbackPolicy;
 use crate::init::InitShell;
 use crate::render::{ColorPolicy, OutputFormat};
@@ -48,6 +49,10 @@ pub struct Cli {
     #[arg(long, global = true, value_hint = ValueHint::Other)]
     pub os: Option<String>,
 
+    /// Target shell dialect for builtin resolution (auto, posix, bash, zsh, fish)
+    #[arg(long, value_enum)]
+    pub shell: Option<ShellArg>,
+
     /// Disable all remote manpage fetches (use local docs, cache, and installed corpora only)
     #[arg(long, global = true)]
     pub offline: bool,
@@ -70,6 +75,16 @@ pub struct Cli {
     /// Shell command string to explain, `-` to read from stdin, or `-- <cmd> <args...>`
     #[arg(trailing_var_arg = true, value_hint = ValueHint::Other)]
     pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShellArg {
+    Auto,
+    #[value(alias = "sh", alias = "dash")]
+    Posix,
+    Bash,
+    Zsh,
+    Fish,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -289,6 +304,7 @@ pub struct AppConfig {
     pub default_format: Option<String>,
     pub os_label: Option<String>,
     pub online_fallback: Option<bool>,
+    pub shell: Option<String>,
 }
 
 impl AppConfig {
@@ -323,6 +339,27 @@ impl AppConfig {
             Some("never") => HelpFallbackPolicy::Never,
             _ => HelpFallbackPolicy::Auto,
         }
+    }
+
+    pub fn effective_shell(&self, cli_override: Option<ShellArg>) -> ShellDialect {
+        if let Some(arg) = cli_override {
+            return match arg {
+                ShellArg::Auto => ShellDialect::detect(),
+                ShellArg::Posix => ShellDialect::Posix,
+                ShellArg::Bash => ShellDialect::Bash,
+                ShellArg::Zsh => ShellDialect::Zsh,
+                ShellArg::Fish => ShellDialect::Fish,
+            };
+        }
+        if let Some(raw) = self.shell.as_deref() {
+            let trimmed = raw.trim();
+            if !trimmed.eq_ignore_ascii_case("auto") {
+                if let Some(dialect) = ShellDialect::parse(trimmed) {
+                    return dialect;
+                }
+            }
+        }
+        ShellDialect::detect()
     }
 }
 
@@ -361,5 +398,54 @@ impl AppPaths {
             cache_remote_dir: cache_dir.join("remote"),
             corpora_dir: data_dir.join("corpora"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_has_no_conflicts() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn parses_top_level_and_setup_shell_flags_without_conflict() {
+        let top = Cli::try_parse_from(["explain", "--shell", "fish", "type -q git"]).unwrap();
+        assert_eq!(top.shell, Some(ShellArg::Fish));
+        assert!(top.command.is_none());
+        assert_eq!(top.args, vec!["type -q git"]);
+
+        let setup = Cli::try_parse_from(["explain", "setup", "--shell", "fish"]).unwrap();
+        assert_eq!(setup.shell, None);
+        match setup.command {
+            Some(Commands::Setup { shells, .. }) => assert_eq!(shells, vec![Shell::Fish]),
+            other => panic!("expected Setup subcommand, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn effective_shell_respects_precedence() {
+        let cfg = AppConfig {
+            shell: Some("fish".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(cfg.effective_shell(None), ShellDialect::Fish);
+        assert_eq!(
+            cfg.effective_shell(Some(ShellArg::Posix)),
+            ShellDialect::Posix
+        );
+        assert_eq!(
+            cfg.effective_shell(Some(ShellArg::Auto)),
+            ShellDialect::detect()
+        );
+
+        let invalid = AppConfig {
+            shell: Some("not-a-shell".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(invalid.effective_shell(None), ShellDialect::detect());
     }
 }

@@ -24,7 +24,7 @@ explain [OPTIONS] [ARGS]... [COMMAND]
 
 ## Global options
 
-All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, `init`, `manpage`, or `setup` unless noted).
+All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, `init`, `manpage`, or `setup` unless noted). `--shell` is top-level only so it does not collide with `explain setup --shell`.
 
 | Option | Values | Default | Description |
 |---|---|---|---|
@@ -34,6 +34,7 @@ All global options apply to the main explain mode and are accepted by clap on su
 | `--source <SOURCE>` | `auto`, `local`, `corpus` | `auto` | Restricts documentation lookup mode: `local` stops at local docs (no corpus or remote fetches); `corpus` skips local `man` and `--help`. |
 | `--corpus <CORPUS>` | `<pack-name>` | configured `corpus_order` | Pin or prioritize a specific installed corpus pack (e.g., `ubuntu-24.04`). |
 | `--os <OS>` | see aliases below | host OS | Target OS manpage source. When different from the host OS, local docs are skipped completely. |
+| `--shell <SHELL>` | `auto`, `posix` (`sh`, `dash`), `bash`, `zsh`, `fish` | `auto` (or `shell` in `config.toml`) | Target shell dialect for builtin resolution and dialect-specific man pages. `auto` checks the parent shell process first, then `$SHELL`, defaulting to `posix`. *(Top-level only — not global, because `explain setup` defines its own `--shell` flag.)* |
 | `--offline` | flag | off | Disable all remote manpage fetches (uses local docs, caches, and installed corpora only). Also forced if `online_fallback = false` in `config.toml`. |
 | `--help-fallback <HELP_FALLBACK>` | `auto`, `always`, `never` | `auto` (or `help_fallback` in `config.toml`) | Policy for sandboxed `--help` subprocess probing when a local man page is missing. `always` relaxes the untrusted-path check. |
 | `--full` | flag | off | Show full option descriptions instead of concise single-line summaries (takes effect in `diagram` output; `json` always includes both fields). |

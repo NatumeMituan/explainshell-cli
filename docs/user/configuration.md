@@ -31,6 +31,10 @@ online_fallback = true
 # "auto" | "always" | "never"
 help_fallback = "auto"
 
+# Default shell dialect for builtin resolution:
+# "auto" | "posix" | "bash" | "zsh" | "fish"
+shell = "auto"
+
 # Default output format:
 # "auto" | "diagram" | "plain" | "json"
 default_format = "auto"
@@ -46,6 +50,7 @@ default_format = "auto"
 | `corpus_order` | array of strings | installed pack names | `[]` | `--corpus <pack>` (pins one pack) |
 | `help_fallback` | string | `"auto"`, `"always"`, `"never"` | `"auto"` | `--help-fallback` |
 | `default_format` | string | `"auto"`, `"diagram"`, `"plain"`, `"json"` | `"auto"` | `--format` |
+| `shell` | string | `"auto"`, `"posix"`, `"bash"`, `"zsh"`, `"fish"` | `"auto"` | `--shell` |
 | `os_label` | string | any label | auto-detected (`macOS <major>` or `/etc/os-release` `PRETTY_NAME`) | *(none)* |
 | `online_fallback` | boolean | `true`, `false` | `true` (unset) | `--offline` (when `false`) |
 
@@ -54,7 +59,7 @@ There are no `color` or `width` keys in `config.toml`; control those with `--col
 ### Precedence and important caveats
 
 1. **Precedence:** CLI flag > `config.toml` > built-in default.
-2. **Silent fallback on errors:** If `config.toml` is unreadable, contains invalid TOML, or has a wrong field type, `explain` **silently ignores the file** and uses defaults without printing an error. Unrecognized string values for `default_format` or `help_fallback` also silently fall back to `"auto"`.
+2. **Silent fallback on errors:** If `config.toml` is unreadable, contains invalid TOML, or has a wrong field type, `explain` **silently ignores the file** and uses defaults without printing an error. Unrecognized string values for `default_format`, `help_fallback`, or `shell` also silently fall back to `"auto"`.
 3. **`online_fallback = false` cannot be overridden on the CLI:** `explain` combines `--offline` and `online_fallback = false` with logical OR. When `online_fallback = false`, upstream HTTP fetches are disabled for normal `explain` runs (though cached pages in `remote/` are still read unless `--no-cache` is passed, and explicit `explain corpus fetch` / `install` commands are unaffected). There is no `--online` flag.
 
 ## Environment variables
@@ -67,6 +72,7 @@ There are no `color` or `width` keys in `config.toml`; control those with `--col
 | `NO_COLOR` | When set (to **any** value, including empty string), disables ANSI colors under `--color auto`. |
 | `COLUMNS` | Fallback terminal width when stdout is not a TTY and `--width` is not passed (minimum `20`). |
 | `EXPLAIN_WIDGET_OPTS` | Optional extra flags passed to `explain` by the `explain init` shell widget (e.g., `"--full --offline"`). |
+| `SHELL` | Fallback shell path used to detect the active shell dialect when the parent process is not a recognized shell (also used by `explain setup`). |
 | `MANPATH` | Colon-separated directories searched for local man pages before `/opt/homebrew/share/man`, `/usr/local/share/man`, and `/usr/share/man`. |
 | `PATH` | Searched to locate binaries for `--help` probing (and forwarded to `--help` subprocesses). |
 | `HOME` | Forwarded to `--help` subprocesses when set. |

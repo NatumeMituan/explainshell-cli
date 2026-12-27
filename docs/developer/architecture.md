@@ -108,7 +108,7 @@ explainshell-cli/
 │       ├── releasing.md
 │       └── extending.md
 ├── data/
-│   └── shell_builtins.json         # Embedded POSIX/Bash operators, redirections, builtins
+│   └── shell_builtins.json         # Embedded shell operators, redirections, and dialect-aware builtins (POSIX/Bash/Zsh/Fish)
 ├── man/
 │   └── explain.1.in                # Hand-authored man(7) manual page template (`@VERSION@`, `@DATE@` stamped by build.rs)
 ├── src/
@@ -120,7 +120,7 @@ explainshell-cli/
 │   ├── model.rs                    # ByteSpan, SourceProvenance, ParsedDoc, Explanation
 │   ├── parser.rs                   # brush-parser integration & segment grouping
 │   ├── builtins.rs                 # Embedded shell grammar & builtin lookup
-│   ├── resolver.rs                 # OS-aware cascade & hints (os_mismatch, try_target_os, offline_mode)
+│   ├── resolver.rs                 # OS-aware cascade & hints (os_mismatch, shell_mismatch, try_target_os, offline_mode)
 │   ├── remote.rs                   # Upstream fetchers (ubuntu/arch/freebsd/macos) & RemoteCache
 │   ├── extractor/
 │   │   ├── mod.rs                  # Decompression, .so redirects, section/option parsing
@@ -176,7 +176,7 @@ All modules exchange serializable types from [`src/model.rs`](../../src/model.rs
 | `SubcommandSpec` | Subcommand name, summary, and optional hyphenated doc reference. |
 | `ParsedDoc` | Normalized documentation record shared across builtins, local cache, `man`, `--help`, remote cache, and corpus packs. |
 | `ExplainedSpan` | Matched token with `ByteSpan`, `SpanKind`, summary/description, `SourceProvenance`, optional `group_id`, and nesting `depth`. |
-| `Hint` | Non-fatal diagnostic (`code`, `message`, optional `suggested_command`), emitting `os_mismatch`, `try_target_os`, or `offline_mode`. |
+| `Hint` | Non-fatal diagnostic (`code`, `message`, optional `suggested_command`), emitting `os_mismatch`, `shell_mismatch`, `try_target_os`, or `offline_mode`. |
 | `Explanation` | Top-level output envelope (`schema_version: 1`, `input`, `spans`, `hints`). |
 
 ### Provenance Badges

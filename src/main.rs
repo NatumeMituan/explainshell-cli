@@ -141,6 +141,7 @@ fn run() -> Result<ExitCode> {
         target_os,
         host_os,
         offline,
+        shell: config.effective_shell(cli.shell),
     };
 
     let resolver = Resolver::new(cache, remote_cache, corpus);

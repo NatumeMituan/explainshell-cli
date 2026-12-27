@@ -28,7 +28,7 @@ See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or
 
 ## Key features
 
-- **Local-first OS accuracy:** Uses embedded POSIX/Bash docs, your machine's `man` pages (`mandoc` + pure-Rust roff fallback), and hardened `--help` probing for modern subcommand CLIs (`git commit`, `docker compose up`, `cargo`, `kubectl`).
+- **Local-first OS accuracy:** Uses embedded shell builtins (POSIX, Bash, Zsh, and Fish — auto-detected or selected with `--shell`), your machine's `man` pages (`mandoc` + pure-Rust roff fallback, including Fish's bundled man pages when using Fish), and hardened `--help` probing for modern subcommand CLIs (`git commit`, `docker compose up`, `cargo`, `kubectl`).
 - **Transparent cross-OS lookup:** Pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos` to skip local docs and query that OS's documentation directly—or build an offline SQLite pack with `explain corpus fetch ubuntu` (fetches the built-in 139-command core preset; add `--all` on Ubuntu for the full section index).
 - **Explicit source provenance:** Every span shows where its text came from (local `man`, local `--help`, shell builtin/grammar, corpus pack, remote fetch, or `[unmatched]`—tokens are never silently dropped).
 - **Zero background daemons:** Caches live in flat JSON files; optional corpus packs are read-only SQLite `.db` files opened in-process only on fallback or OS-mismatch hint checks.
@@ -105,7 +105,7 @@ Every explained span carries a bracketed provenance badge:
 | Badge | Meaning |
 |---|---|
 | `[shell: &&]` / `[shell: grammar]` | Shell operator, keyword, redirection, env assignment, or substitution |
-| `[shell builtin: set (posix)]` | Embedded POSIX or Bash builtin |
+| `[shell builtin: set (posix)]` | Embedded POSIX, Bash, Zsh, or Fish builtin |
 | `[local man: tar(1) · macOS]` | Man page installed on this machine |
 | `[local --help: docker compose up]` | Extracted from the binary's `--help` output |
 | `[corpus: ubuntu-24.04 · systemctl(1)]` | Loaded from an installed offline SQLite corpus pack |
@@ -126,6 +126,7 @@ corpus_order = ["ubuntu"]
 online_fallback = true
 help_fallback = "auto"
 default_format = "auto"
+shell = "auto"
 ```
 
 See [Configuration](docs/user/configuration.md) for all keys, environment variables, cache paths, and caveats.

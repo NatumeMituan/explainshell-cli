@@ -47,9 +47,16 @@ corpus packs or on-demand upstream fetches for cross-OS commands, and tags
 every explained token with explicit source provenance.
 .PP
 Documentation lookup follows an OS-aware cascade when targeting the host OS:
-embedded POSIX/Bash builtins, local
+embedded shell builtins (POSIX, Bash, Zsh, or Fish, auto-detected from the
+parent shell process and
+.BR $SHELL ,
+or overridden via
+.BR \-\-shell ),
+local
 .BR man (1)
-pages (rendered with
+pages (including Fish\(aqs bundled manpage directories when using the
+.B fish
+dialect; rendered with
 .BR mandoc (1)
 when available, with a built-in pure-Rust roff fallback), sandboxed
 .B \-\-help
@@ -184,6 +191,33 @@ Canonical IDs and accepted aliases:
 .B osx
 (macOS)
 .RE
+.TP
+\fB\-\-shell\fR \fISHELL\fR
+Target shell dialect for builtin resolution and dialect-specific man pages:
+.BR auto ,
+.BR posix
+(aliases
+.BR sh ,
+.BR dash ),
+.BR bash ,
+.BR zsh ,
+or
+.BR fish .
+Defaults to
+.B auto
+(or
+.I shell
+in
+.IR config.toml ),
+which detects the parent shell process first, then falls back to
+.BR $SHELL ,
+and finally
+.BR posix .
+Note: this flag is top-level only (not global) because
+.B explain setup
+also accepts
+.B \-\-shell
+for completion targets.
 .TP
 \fB\-\-offline\fR
 Disable all remote manpage fetches (uses local docs, caches, and installed
@@ -450,7 +484,7 @@ documentation came from:
 Shell operator, keyword, redirection, environment assignment, or substitution.
 .TP
 .B [shell builtin: set (posix)]
-Embedded POSIX or Bash builtin.
+Embedded shell builtin (POSIX, Bash, Zsh, or Fish).
 .TP
 .B [local man: tar(1) · macOS]
 Man page installed on the local machine.
@@ -535,6 +569,18 @@ or
 (default:
 .BR \(dqauto\(dq ).
 .TP
+.B shell
+Optional default shell dialect string for builtin resolution:
+.BR \(dqauto\(dq ,
+.BR \(dqposix\(dq ,
+.BR \(dqbash\(dq ,
+.BR \(dqzsh\(dq ,
+or
+.BR \(dqfish\(dq
+(default:
+.BR \(dqauto\(dq ).
+Unrecognized values silently fall back to auto-detection.
+.TP
 .B os_label
 Optional string overriding the host OS label in local provenance badges.
 Auto-detected from macOS version or
@@ -549,9 +595,10 @@ If
 is unreadable, contains invalid TOML, or has invalid field types, it is
 silently ignored and defaults are used.
 Unrecognized string values for
-.I default_format
+.I default_format ,
+.I help_fallback ,
 or
-.I help_fallback
+.I shell
 also silently fall back to
 .BR \(dqauto\(dq .
 There are no
@@ -588,6 +635,17 @@ under
 Fallback terminal column width when stdout is not a TTY and
 .B \-\-width
 is not passed (minimum 20).
+.TP
+.B SHELL
+Fallback shell path used to detect the active shell dialect when the parent
+process is not a recognized shell (and
+.B \-\-shell
+/
+.I config.toml
+are not set).
+Also used by
+.B explain setup
+to auto-detect completion targets.
 .TP
 .B MANPATH
 Colon-separated directories searched for local man pages before
@@ -708,6 +766,13 @@ Query another OS without consulting local man pages:
 .RS
 .nf
 explain \-\-os ubuntu \(dqsystemctl restart nginx && journalctl \-u nginx \-f\(dq
+.fi
+.RE
+.PP
+Explain a Fish shell builtin explicitly (also auto-detected when run inside Fish):
+.RS
+.nf
+explain \-\-shell fish \(dqtype \-q git\(dq
 .fi
 .RE
 .PP

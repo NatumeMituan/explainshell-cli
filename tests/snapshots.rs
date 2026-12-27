@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use explainshell_cli::builtins::ShellDialect;
 use explainshell_cli::extractor::help::HelpFallbackPolicy;
 use explainshell_cli::matcher;
 use explainshell_cli::model::Explanation;
@@ -36,6 +37,7 @@ fn build_fixture_env() -> (tempfile::TempDir, Resolver, ResolveContext) {
         target_os: None,
         host_os: None,
         offline: true,
+        shell: ShellDialect::Posix,
     };
     (tmp, Resolver::new(cache, remote_cache, corpus), ctx)
 }
