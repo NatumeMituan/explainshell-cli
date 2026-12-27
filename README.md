@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/NatumeMituan/explainshell-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/NatumeMituan/explainshell-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/NatumeMituan/explainshell-cli)
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue?logo=readthedocs)](https://deepwiki.com/NatumeMituan/explainshell-cli)
 
 A fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance, written in Rust.
 
