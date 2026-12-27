@@ -3,6 +3,11 @@
 git_only = true
 # Only create a tag/release when a release-plz Release PR is merged.
 release_always = false
+# This is a CLI application (`src/lib.rs` is internal sharing for main/tests),
+# so drive version bumps from Conventional Commits rather than Rust library API checks.
+semver_check = false
+# Bump minor on `feat:` even during 0.x (e.g. 0.1.1 -> 0.2.0) rather than patch.
+features_always_increment_minor = true
 # Maintain CHANGELOG.md automatically via git-cliff from Conventional Commits.
 changelog_update = true
 git_tag_enable = true
