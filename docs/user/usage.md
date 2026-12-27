@@ -44,6 +44,28 @@ explain --format plain --width 100 "tar -xzf app.tgz -C /opt"
 explain "tar -xzf app.tgz -C /opt" --format diagram
 ```
 
+## Shell integration widget
+
+Add a keybinding to explain the command currently typed in your prompt **inline without executing it**. Your buffer is preserved so you can inspect the explanation and keep editing.
+
+```sh
+# Zsh (~/.zshrc)
+eval "$(explain init zsh)"
+
+# Bash 4.0+ (~/.bashrc)
+eval "$(explain init bash)"
+
+# Fish (~/.config/fish/config.fish)
+explain init fish | source
+```
+
+Press **`Alt-E`** (default) on a non-empty command line to render the explanation directly below your prompt. Pressing it on an empty prompt is a no-op.
+
+- **Custom keybinding:** Pass `--key` using portable chord notation (for example, `explain init zsh --key 'ctrl-x e'`, useful on macOS if Option is not mapped to Meta/Esc — see [Troubleshooting](troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget)) or a raw shell escape sequence (`\ee`, `^Xe`).
+- **Bind manually:** Pass `--no-bind` to define `_explain_buffer_widget` (and Zsh's `explain-buffer` widget) without registering any keybinding.
+- **Extra `explain` flags:** Set `EXPLAIN_WIDGET_OPTS` in your shell environment, e.g. `export EXPLAIN_WIDGET_OPTS="--full --offline"` (or `set -gx EXPLAIN_WIDGET_OPTS --full --offline` in Fish).
+- **Bash version note:** macOS ships `/bin/bash` 3.2, which lacks `READLINE_LINE`; the Bash widget requires Bash 4.0+ and prints a clear message instead of breaking shell startup on older versions.
+
 ## Output formats
 
 Choose a format with `--format`:

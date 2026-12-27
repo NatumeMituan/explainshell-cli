@@ -1,5 +1,5 @@
 //! Binary entry point for `explain`: parses CLI options, loads optional `config.toml`,
-//! dispatches `corpus`/`cache`/`completions`/`manpage` subcommands, and runs the explain pipeline.
+//! dispatches `corpus`/`cache`/`completions`/`init`/`manpage`/`setup` subcommands, and runs the explain pipeline.
 //!
 //! Exit codes: `0` success (including `[unmatched]` spans), `1` runtime error, `2` shell syntax
 //! error (or clap usage error). See `docs/developer/architecture.md`.
@@ -11,6 +11,7 @@ use anyhow::{anyhow, Context, Result};
 use clap::Parser;
 
 use explainshell_cli::cli::{AppConfig, AppPaths, CacheAction, Cli, Commands, CorpusAction};
+use explainshell_cli::init::{self, InitOptions};
 use explainshell_cli::matcher;
 use explainshell_cli::model::{Explanation, EXTRACTOR_FINGERPRINT};
 use explainshell_cli::parser;
@@ -54,6 +55,21 @@ fn run() -> Result<ExitCode> {
                 io::stdout()
                     .write_all(&bytes)
                     .context("failed to write shell completions to stdout")?;
+                Ok(ExitCode::SUCCESS)
+            }
+            Commands::Init {
+                shell,
+                key,
+                no_bind,
+            } => {
+                let script = init::generate_init(
+                    shell,
+                    &InitOptions {
+                        key: key.as_deref().unwrap_or(init::DEFAULT_KEY),
+                        no_bind,
+                    },
+                )?;
+                print!("{script}");
                 Ok(ExitCode::SUCCESS)
             }
             Commands::Manpage => {

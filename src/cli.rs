@@ -13,6 +13,7 @@ use directories::ProjectDirs;
 use serde::Deserialize;
 
 use crate::extractor::help::HelpFallbackPolicy;
+use crate::init::InitShell;
 use crate::render::{ColorPolicy, OutputFormat};
 use crate::resolver::SourceMode;
 
@@ -157,6 +158,17 @@ pub enum Commands {
     Completions {
         /// Target shell
         shell: Shell,
+    },
+    /// Print shell integration script for inline command-buffer explanation
+    Init {
+        /// Target shell (bash, zsh, fish)
+        shell: InitShell,
+        /// Keybinding to explain the current buffer [default: alt-e] (e.g. alt-e, ctrl-x e, or raw shell sequence)
+        #[arg(long, conflicts_with = "no_bind", value_hint = ValueHint::Other)]
+        key: Option<String>,
+        /// Define the widget function without binding any key
+        #[arg(long)]
+        no_bind: bool,
     },
     /// Print the explain(1) manpage in roff format to stdout
     Manpage,

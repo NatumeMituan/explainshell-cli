@@ -122,6 +122,25 @@ In default `--help-fallback auto` mode, `explain` refuses to probe a binary if:
 
 If you trust a local tool outside standard `$PATH` directories (and it is not on the denylist), run with `--help-fallback always`.
 
+### Why doesn't Alt-E trigger the shell widget?
+
+If pressing **`Alt-E`** does not run the widget (from `explain init`), the cause is usually how your terminal or shell handles the `Alt`/`Option` key:
+
+1. **macOS (`Option+E` types `´` instead of sending `\ee`):**
+   - **Quick workaround (no config):** press **`Esc`**, release, then press **`e`**.
+   - **Configure Option as Meta / `Esc+`:**
+     - **Terminal.app:** Settings → Profiles → Keyboard → check **Use Option as Meta key**
+     - **iTerm2:** Settings → Profiles → Keys → **Left Option key: `Esc+`**
+     - **Ghostty:** `macos-option-as-alt = true` (or `left`)
+     - **Alacritty:** `[window] option_as_alt = "OnlyLeft"` (or `"Both"`)
+     - **Kitty:** `macos_option_as_alt yes` (or `left`)
+2. **Linux GUI terminals (`Alt+E` opens the Edit menu):**
+   - Disable menu-bar mnemonics/accelerators in your terminal preferences, or rebind the widget with `--key`.
+3. **Use a different keybinding (one flag):**
+   - Pass `--key` using portable chord notation (for example, `eval "$(explain init zsh --key 'ctrl-x e')"`) or pass `--no-bind` to bind `_explain_buffer_widget` (Zsh: `explain-buffer`) manually.
+4. **Bash 3.2 on macOS:**
+   - `/bin/bash` 3.2 lacks `READLINE_LINE`, so the widget prints a warning instead of binding. Install Bash 4.0+ (e.g., `brew install bash`) to use the Bash widget.
+
 ## See also
 
 - [Usage](usage.md) — input modes, diagrams, and exit codes

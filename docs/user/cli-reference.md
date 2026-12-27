@@ -24,7 +24,7 @@ explain [OPTIONS] [ARGS]... [COMMAND]
 
 ## Global options
 
-All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, `manpage`, or `setup` unless noted).
+All global options apply to the main explain mode and are accepted by clap on subcommands as well (they have no effect on `cache`, `corpus`, `completions`, `init`, `manpage`, or `setup` unless noted).
 
 | Option | Values | Default | Description |
 |---|---|---|---|
@@ -152,6 +152,31 @@ Emit a shell completion script to stdout.
 | Argument | Possible values |
 |---|---|
 | `<SHELL>` | `bash`, `elvish`, `fish`, `powershell`, `zsh` |
+
+### `explain init <SHELL>`
+
+Print a shell integration script that binds a key to explain the current command buffer inline without executing it. The widget pipes the raw command buffer to `explain -` via stdin so it is never shell-expanded, while keeping stdout attached to the terminal TTY. Extra flags can be passed via `EXPLAIN_WIDGET_OPTS`.
+
+```text
+explain init [OPTIONS] <SHELL>
+```
+
+| Argument / Option | Values / Default | Description |
+|---|---|---|
+| `<SHELL>` | `bash`, `zsh`, `fish` | Target shell. Bash requires 4.0+ (`READLINE_LINE`); older versions (such as macOS `/bin/bash` 3.2) print a warning to stderr without aborting shell startup. |
+| `--key <KEY>` | default: `alt-e` | Keybinding to trigger the widget. Accepts portable chord notation or a raw shell sequence starting with `\` or `^`. Conflicts with `--no-bind`. |
+| `--no-bind` | flag | Define the widget function (`_explain_buffer_widget`, plus Zsh ZLE widget `explain-buffer`) without binding any key. Conflicts with `--key`. |
+
+Portable `--key` notation examples:
+
+| Portable chord | Bash | Zsh | Fish |
+|---|---|---|---|
+| `alt-e` (default) | `\ee` | `\ee` | `\ee` |
+| `alt-?` | `\e?` | `\e?` | `\e\?` |
+| `ctrl-g` | `\C-g` | `^G` | `\cg` |
+| `ctrl-x e` (or `ctrl-x,e`) | `\C-xe` | `^Xe` | `\cxe` |
+| `ctrl-x ctrl-e` | `\C-x\C-e` | `^X^E` | `\cx\ce` |
+| `ctrl-alt-e` | `\e\C-e` | `\e^E` | `\e\ce` |
 
 ### `explain manpage`
 

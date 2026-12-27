@@ -10,6 +10,7 @@
 pub mod builtins;
 pub mod cli;
 pub mod extractor;
+pub mod init;
 pub mod matcher;
 pub mod model;
 pub mod parser;

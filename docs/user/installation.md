@@ -128,6 +128,23 @@ explain manpage | man -l -      # Linux
 explain manpage | mandoc -a     # macOS
 ```
 
+## Enable the inline shell widget (optional)
+
+Neither `install.sh`, Homebrew, nor `explain setup` edits your shell RC files automatically. To enable the inline command-buffer widget (default key: **`Alt-E`**), add the line for your shell:
+
+```sh
+# Zsh (~/.zshrc)
+eval "$(explain init zsh)"
+
+# Bash 4.0+ (~/.bashrc)
+eval "$(explain init bash)"
+
+# Fish (~/.config/fish/config.fish)
+explain init fish | source
+```
+
+See [Usage](usage.md#shell-integration-widget) for custom `--key` bindings, `--no-bind`, and `EXPLAIN_WIDGET_OPTS`. On macOS, `Option+E` requires Option-as-Meta (or press `Esc` then `e`, or pass `--key 'ctrl-x e'`) — see [Troubleshooting](troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget).
+
 ## Upgrade
 
 - **Homebrew:** `brew upgrade explainshell-cli`

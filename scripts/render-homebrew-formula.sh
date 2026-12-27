@@ -70,6 +70,22 @@ class ExplainshellCli < Formula
     fish_completion.install "completions/explain.fish"
   end
 
+  def caveats
+    <<~EOS
+      To enable the optional inline command-buffer widget (default key: Alt-E),
+      add the line for your shell to your shell config:
+
+        # Zsh (~/.zshrc)
+        eval "\$(explain init zsh)"
+
+        # Bash 4.0+ (~/.bashrc)
+        eval "\$(explain init bash)"
+
+        # Fish (~/.config/fish/config.fish)
+        explain init fish | source
+    EOS
+  end
+
   test do
     assert_match "explain #{version}", shell_output("#{bin}/explain --version")
   end

@@ -35,6 +35,7 @@ See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or
 - **Independent corpus pipeline:** Build packs from any local manpage tree/tarball (`explain corpus build`), fetch from official OS manpage servers, or install `.db`/`.db.zst` files—no third-party explanation services required.
 - **Safe `--help` fallback:** Never forwards user arguments, enforces a trusted `$PATH` check and 20-command denylist, clears the environment, caps probes at 500 ms and 512 KiB per stream, and can be disabled with `--help-fallback never`.
 - **Three output formats:** Column-aligned Unicode `diagram` (with width-adaptive footnote mode), pipe-friendly `plain`, and versioned `json` (`schema_version: 1`).
+- **Shell integration widget:** `explain init bash|zsh|fish` binds `Alt-E` (configurable with `--key`) to explain your current command buffer inline without executing it.
 
 ## Install
 
@@ -56,6 +57,16 @@ curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/
 cargo install --git https://github.com/NatumeMituan/explainshell-cli
 explain setup
 ```
+
+**Shell integration widget (optional)** — add to your shell config to explain the current command buffer inline without executing it (default key: **`Alt-E`**):
+
+```sh
+eval "$(explain init zsh)"      # ~/.zshrc
+eval "$(explain init bash)"     # ~/.bashrc (Bash 4.0+)
+explain init fish | source      # ~/.config/fish/config.fish
+```
+
+On macOS, `Option+E` requires Option-as-Meta (or press `Esc` then `e`, or pass `--key 'ctrl-x e'`) — see [Troubleshooting](docs/user/troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget).
 
 See [Installation](docs/user/installation.md) for custom prefixes, `cargo-binstall`, manual shell completions, upgrading, and uninstalling.
 

@@ -848,7 +848,9 @@ fn setup_install_dry_run_prefix_and_uninstall() {
         .stdout(predicate::str::contains("Installed man page"))
         .stdout(predicate::str::contains("Installed zsh completions"))
         .stdout(predicate::str::contains("Installed bash completions"))
-        .stdout(predicate::str::contains("fpath=(~/.zfunc"));
+        .stdout(predicate::str::contains("fpath=(~/.zfunc"))
+        .stdout(predicate::str::contains("explain init zsh"))
+        .stdout(predicate::str::contains("explain init bash"));
 
     let man_file = data.join("man/man1/explain.1");
     let zsh_file = home.join(".zfunc/_explain");
@@ -946,5 +948,255 @@ fn completions_fish_disables_default_file_completion() {
         .stdout(predicate::str::contains("complete -c explain -f\n"))
         .stdout(predicate::str::contains(
             "__fish_seen_subcommand_from build\" -F",
+        ))
+        .stdout(predicate::str::contains(
+            "__fish_explain_using_subcommand init\" -f -a \"bash zsh fish\"",
         ));
+}
+
+#[test]
+fn init_subcommand_generates_bash_zsh_fish_scripts() {
+    cargo_bin_cmd!("explain")
+        .args(["init", "bash"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("_explain_buffer_widget"))
+        .stdout(predicate::str::contains("BASH_VERSINFO[0] < 4"))
+        .stdout(predicate::str::contains(
+            r#"bind -m emacs -x '"\ee": _explain_buffer_widget'"#,
+        ))
+        .stdout(predicate::str::contains(
+            r#"bind -m vi-insert -x '"\ee": _explain_buffer_widget'"#,
+        ))
+        .stdout(predicate::str::contains(
+            r#"bind -m vi-command -x '"\ee": _explain_buffer_widget'"#,
+        ));
+
+    cargo_bin_cmd!("explain")
+        .args(["init", "zsh"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("zle -N explain-buffer"))
+        .stdout(predicate::str::contains(
+            "bindkey -M emacs '\\ee' explain-buffer",
+        ))
+        .stdout(predicate::str::contains(
+            "bindkey -M viins '\\ee' explain-buffer",
+        ))
+        .stdout(predicate::str::contains(
+            "bindkey -M vicmd '\\ee' explain-buffer",
+        ));
+
+    cargo_bin_cmd!("explain")
+        .args(["init", "fish"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("function _explain_buffer_widget"))
+        .stdout(predicate::str::contains(
+            "bind -M $mode \\ee _explain_buffer_widget",
+        ));
+
+    // Custom keybinding
+    cargo_bin_cmd!("explain")
+        .args(["init", "bash", "--key", "ctrl-x e"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            r#"bind -m emacs -x '"\C-xe": _explain_buffer_widget'"#,
+        ));
+    cargo_bin_cmd!("explain")
+        .args(["init", "zsh", "--key", "ctrl-x e"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "bindkey -M emacs '^Xe' explain-buffer",
+        ));
+    cargo_bin_cmd!("explain")
+        .args(["init", "fish", "--key", "ctrl-x e"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "bind -M $mode \\cxe _explain_buffer_widget",
+        ));
+
+    // --no-bind omits active binding calls
+    for shell in ["bash", "zsh", "fish"] {
+        let out = cargo_bin_cmd!("explain")
+            .args(["init", shell, "--no-bind"])
+            .assert()
+            .success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let active: String = stdout
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(active.contains("_explain_buffer_widget"));
+        assert!(!active.contains("bind -m"));
+        assert!(!active.contains("bind -M"));
+        assert!(!active.contains("bindkey -M"));
+    }
+
+    // --key conflicts with --no-bind (clap usage error -> exit 2)
+    cargo_bin_cmd!("explain")
+        .args(["init", "zsh", "--key", "alt-e", "--no-bind"])
+        .assert()
+        .code(2);
+
+    // Invalid --key fails cleanly with exit 1
+    cargo_bin_cmd!("explain")
+        .args(["init", "zsh", "--key", "super-e"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("invalid --key"));
+}
+
+#[test]
+fn init_scripts_pass_real_shell_syntax_and_smoke_checks() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let run_shell_stdin = |cmd: &mut Command, script: &str| {
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(script.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+
+    let which_ok = |bin: &str| {
+        Command::new(bin)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+
+    let gen = |args: &[&str]| -> String {
+        let assert = cargo_bin_cmd!("explain").args(args).assert().success();
+        String::from_utf8(assert.get_output().stdout.clone()).unwrap()
+    };
+
+    // Bash syntax checks
+    for args in [
+        &["init", "bash"][..],
+        &["init", "bash", "--no-bind"][..],
+        &["init", "bash", "--key", "ctrl-x e"][..],
+    ] {
+        let script = gen(args);
+        let out = run_shell_stdin(Command::new("bash").arg("-n"), &script);
+        assert!(
+            out.status.success(),
+            "bash -n failed for {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // Zsh syntax & keymap binding checks
+    if which_ok("zsh") {
+        for args in [
+            &["init", "zsh"][..],
+            &["init", "zsh", "--no-bind"][..],
+            &["init", "zsh", "--key", "ctrl-x e"][..],
+        ] {
+            let script = gen(args);
+            let out = run_shell_stdin(Command::new("zsh").arg("-n"), &script);
+            assert!(
+                out.status.success(),
+                "zsh -n failed for {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let script_path = tmp.path().join("init.zsh");
+        fs::write(&script_path, gen(&["init", "zsh"])).unwrap();
+        let out = Command::new("zsh")
+            .args([
+                "-f",
+                "-c",
+                &format!(
+                    "source '{}' && bindkey -M emacs | grep explain-buffer && bindkey -M viins | grep explain-buffer && bindkey -M vicmd | grep explain-buffer",
+                    script_path.display()
+                ),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "zsh bindkey smoke check failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(stdout.lines().count(), 3, "expected 3 keymaps: {stdout}");
+    }
+
+    // Fish syntax & function/bind checks (with isolated HOME/XDG dirs)
+    if which_ok("fish") {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("cfg");
+        let data = tmp.path().join("data");
+        fs::create_dir_all(&cfg).unwrap();
+        fs::create_dir_all(&data).unwrap();
+
+        for args in [
+            &["init", "fish"][..],
+            &["init", "fish", "--no-bind"][..],
+            &["init", "fish", "--key", "ctrl-x e"][..],
+            &["init", "fish", "--key", "alt-?"][..],
+        ] {
+            let script = gen(args);
+            let out = run_shell_stdin(
+                Command::new("fish")
+                    .args(["--no-config", "-n"])
+                    .env("HOME", tmp.path())
+                    .env("XDG_CONFIG_HOME", &cfg)
+                    .env("XDG_DATA_HOME", &data),
+                &script,
+            );
+            assert!(
+                out.status.success(),
+                "fish -n failed for {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        let script_path = tmp.path().join("init.fish");
+        fs::write(&script_path, gen(&["init", "fish"])).unwrap();
+        let out = Command::new("fish")
+            .args([
+                "--no-config",
+                "-i",
+                "-c",
+                &format!(
+                    "source '{}' && functions -q _explain_buffer_widget && bind | grep _explain_buffer_widget",
+                    script_path.display()
+                ),
+            ])
+            .env("HOME", tmp.path())
+            .env("XDG_CONFIG_HOME", &cfg)
+            .env("XDG_DATA_HOME", &data)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "fish interactive bind check failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("_explain_buffer_widget"),
+            "expected fish bind output to contain _explain_buffer_widget: {stdout}"
+        );
+    }
 }

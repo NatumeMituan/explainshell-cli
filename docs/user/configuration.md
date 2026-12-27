@@ -66,6 +66,7 @@ There are no `color` or `width` keys in `config.toml`; control those with `--col
 | `XDG_DATA_HOME` | Overrides the base data (corpora) directory on all platforms. |
 | `NO_COLOR` | When set (to **any** value, including empty string), disables ANSI colors under `--color auto`. |
 | `COLUMNS` | Fallback terminal width when stdout is not a TTY and `--width` is not passed (minimum `20`). |
+| `EXPLAIN_WIDGET_OPTS` | Optional extra flags passed to `explain` by the `explain init` shell widget (e.g., `"--full --offline"`). |
 | `MANPATH` | Colon-separated directories searched for local man pages before `/opt/homebrew/share/man`, `/usr/local/share/man`, and `/usr/share/man`. |
 | `PATH` | Searched to locate binaries for `--help` probing (and forwarded to `--help` subprocesses). |
 | `HOME` | Forwarded to `--help` subprocesses when set. |

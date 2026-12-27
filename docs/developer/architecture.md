@@ -58,7 +58,7 @@ flowchart TD
 
 Trace a single invocation straight through the pipeline:
 
-1. [`src/main.rs`](../../src/main.rs) — `run()` parses CLI args (`src/cli.rs`), loads optional `config.toml`, discovers platform paths, dispatches `corpus`/`cache`/`completions`/`manpage`/`setup`, or runs the pipeline.
+1. [`src/main.rs`](../../src/main.rs) — `run()` parses CLI args (`src/cli.rs`), loads optional `config.toml`, discovers platform paths, dispatches `corpus`/`cache`/`completions`/`init`/`manpage`/`setup`, or runs the pipeline.
 2. [`src/parser.rs`](../../src/parser.rs) — `parse_command_line()` validates POSIX/Bash syntax via `brush-parser` and returns `ParsedInput { segments }`.
 3. [`src/matcher/mod.rs`](../../src/matcher/mod.rs) — `match_input()` walks segments, delegates quirks (`rules.rs`) and wrappers (`wrappers.rs`), calls the resolver, and returns `(Vec<ExplainedSpan>, Vec<Hint>)`.
 4. [`src/resolver.rs`](../../src/resolver.rs) — `Resolver::resolve_with_subcommands()` / `resolve_command()` coordinates `builtins.rs`, `storage/local_cache.rs`, `extractor/`, `storage/corpus.rs`, and `remote.rs`.
@@ -115,6 +115,7 @@ explainshell-cli/
 │   ├── lib.rs                      # Shared library exports
 │   ├── main.rs                     # CLI entry point, exit codes, subcommand dispatch
 │   ├── cli.rs                      # clap flags/subcommands, config.toml, path discovery
+│   ├── init.rs                     # `explain init` (bash/zsh/fish inline buffer widget)
 │   ├── setup.rs                    # `explain setup` (install/uninstall completions & man page)
 │   ├── model.rs                    # ByteSpan, SourceProvenance, ParsedDoc, Explanation
 │   ├── parser.rs                   # brush-parser integration & segment grouping
@@ -244,7 +245,6 @@ More real examples (fixture corpus cross-OS fallback, footnote mode, `plain`, an
 
 ### Future Work
 - **Interactive TUI mode:** Step through tokens with arrow keys, expand full manpage excerpts, and live-edit commands.
-- **Shell integration widget:** `zsh`/`bash` keybinding to explain the current command buffer inline without executing it.
 - **Optional LLM fallback:** Strictly opt-in, user-configured provider to summarize complex pipelines or explain unknown flags, tagged with its own provenance variant.
 
 ## See also
