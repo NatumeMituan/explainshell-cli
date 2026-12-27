@@ -1523,3 +1523,70 @@ fn local_command_with_positional_arg_stays_local_without_corpus_or_remote() {
     assert_eq!(spans[1]["kind"], "positional");
     assert_eq!(spans[1]["source"]["kind"], "local_man");
 }
+
+#[test]
+fn matches_inherited_cobra_flag_and_argument_from_local_manpage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    let local_man = tmp.path().join("local_man").join("man1");
+    fs::create_dir_all(&local_man).unwrap();
+    fs::write(
+        local_man.join("gh-secret-set.1"),
+        r#".TH "GH-SECRET-SET" "1" "Dec 2026" "GitHub CLI" "GitHub CLI manual"
+.SH NAME
+gh-secret-set - Create or update secrets
+.SH SYNOPSIS
+\fBgh secret set <secret-name> [flags]\fR
+.SH OPTIONS
+.TP
+\fB-a\fR, \fB--app\fR \fB<string>\fR
+Set the application for a secret
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+.TP
+\fB-R\fR, \fB--repo\fR \fB<[HOST/]OWNER/REPO>\fR
+Select another repository using the [HOST/]OWNER/REPO format
+"#,
+    )
+    .unwrap();
+
+    let assert = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("MANPATH", tmp.path().join("local_man"))
+        .args([
+            "--help-fallback",
+            "never",
+            "--format",
+            "json",
+            "gh secret set RELEASE_PLZ_APP_CLIENT_ID -R NatumeMituan/explainshell-cli",
+        ])
+        .assert()
+        .success();
+
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let spans = json["spans"].as_array().unwrap();
+    assert_eq!(spans.len(), 4, "unexpected spans: {json}");
+
+    assert_eq!(spans[0]["text"], "gh secret set");
+    assert_eq!(spans[0]["kind"], "subcommand");
+    assert_eq!(spans[0]["source"]["page"], "gh-secret-set");
+
+    assert_eq!(spans[1]["text"], "RELEASE_PLZ_APP_CLIENT_ID");
+    assert_eq!(spans[1]["kind"], "positional");
+
+    assert_eq!(spans[2]["text"], "-R");
+    assert_eq!(spans[2]["kind"], "short_flag");
+    assert_eq!(spans[2]["source"]["kind"], "local_man");
+    assert_eq!(spans[2]["source"]["page"], "gh-secret-set");
+    assert!(spans[2]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("Select another repository"));
+    let group_id = spans[2]["group_id"].as_u64().expect("expected group_id");
+
+    assert_eq!(spans[3]["text"], "NatumeMituan/explainshell-cli");
+    assert_eq!(spans[3]["kind"], "flag_argument");
+    assert_eq!(spans[3]["group_id"].as_u64(), Some(group_id));
+}

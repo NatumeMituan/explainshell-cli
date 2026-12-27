@@ -225,12 +225,17 @@ pub fn parse_rendered_manpage(
         }
     }
     // Also scan categorized option/flag sections (e.g. systemd's `FILTERING OPTIONS`,
-    // `OUTPUT OPTIONS`, `SOURCE OPTIONS`, or iptables' `TABLES`).
+    // `OUTPUT OPTIONS`, `SOURCE OPTIONS`, Cobra's `OPTIONS INHERITED FROM PARENT COMMANDS`,
+    // or iptables' `TABLES`).
     let mut extra_keys: Vec<&String> = sections
         .keys()
         .filter(|k| {
             !priority_keys.contains(&k.as_str())
-                && (k.ends_with(" OPTIONS") || k.ends_with(" FLAGS") || *k == "TABLES")
+                && (k.ends_with(" OPTIONS")
+                    || k.ends_with(" FLAGS")
+                    || k.starts_with("OPTIONS ")
+                    || k.starts_with("FLAGS ")
+                    || *k == "TABLES")
         })
         .collect();
     extra_keys.sort();
@@ -675,14 +680,20 @@ pub fn parse_option_header(
         if p.is_empty() || !p.starts_with('-') {
             continue;
         }
-        // Check optional bracketed argument `--in-place[=SUFFIX]` or `-i[SUFFIX]`
-        if let Some(bracket_idx) = p.find('[') {
-            let flag_part = p[..bracket_idx].trim();
-            let opt_arg = p[bracket_idx + 1..]
-                .trim_end_matches(']')
-                .trim_start_matches('=')
-                .trim();
-            record_flag(flag_part, &mut short, &mut long)?;
+        let flag_end = p
+            .find(|c: char| c.is_whitespace() || c == '=' || c == '[')
+            .unwrap_or(p.len());
+        let flag_part = p[..flag_end].trim_end_matches(',');
+        record_flag(flag_part, &mut short, &mut long)?;
+
+        let rest = p[flag_end..].trim_start();
+        if rest.is_empty() {
+            continue;
+        }
+
+        // Check optional bracketed argument `--in-place[=SUFFIX]`, `-i[SUFFIX]`, or `--color [WHEN]`
+        if let Some(inner) = unwrap_optional_bracket(rest) {
+            let opt_arg = inner.trim_start_matches('=').trim();
             if !opt_arg.is_empty() {
                 arg_name = Some(opt_arg.to_string());
                 arg_cardinality = ArgCardinality::Optional;
@@ -691,26 +702,19 @@ pub fn parse_option_header(
         }
 
         // Check `--flag=VALUE`
-        if let Some((flag_part, val)) = p.split_once('=') {
-            let flag_part = flag_part.trim();
-            let val = val.trim().trim_matches('<').trim_matches('>');
-            record_flag(flag_part, &mut short, &mut long)?;
-            if !val.is_empty() {
-                arg_name = Some(val.to_string());
-                arg_cardinality = ArgCardinality::Required;
+        if let Some(after_eq) = rest.strip_prefix('=') {
+            if let Some(val_tok) = after_eq.split_whitespace().next() {
+                let val = val_tok.trim_matches(|c| matches!(c, '<' | '>' | ',' | ';'));
+                if !val.is_empty() {
+                    arg_name = Some(val.to_string());
+                    arg_cardinality = ArgCardinality::Required;
+                }
             }
             continue;
         }
 
-        // Split whitespace: `-f file`, `--file FILE`, `-name pattern`
-        let mut iter = p.split_whitespace();
-        let flag_tok = iter.next()?;
-        let flag_tok = flag_tok.trim_end_matches(',');
-        if !record_flag_ok(flag_tok) {
-            return None;
-        }
-        record_flag(flag_tok, &mut short, &mut long)?;
-        if let Some(next_tok) = iter.next() {
+        // Split whitespace: `-f file`, `--file FILE`, `-name pattern`, `--repo <[HOST/]OWNER/REPO>`
+        if let Some(next_tok) = rest.split_whitespace().next() {
             // Avoid mistaking trailing parenthetical notes `(default)` for required arguments.
             if !next_tok.starts_with('(') {
                 let clean = next_tok
@@ -747,17 +751,45 @@ pub fn parse_option_header(
     })
 }
 
+fn unwrap_optional_bracket(s: &str) -> Option<&str> {
+    if !s.starts_with('[') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (idx, ch) in s.char_indices() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    let after = &s[idx + 1..];
+                    return if after.is_empty() || after.starts_with(char::is_whitespace) {
+                        Some(&s[1..idx])
+                    } else {
+                        None
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn split_option_aliases(header: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;
     let bytes = header.as_bytes();
-    let mut in_brackets = false;
+    let mut bracket_depth = 0usize;
+    let mut angle_depth = 0usize;
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'[' => in_brackets = true,
-            b']' => in_brackets = false,
-            b',' if !in_brackets => {
+            b'[' => bracket_depth += 1,
+            b']' => bracket_depth = bracket_depth.saturating_sub(1),
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b',' if bracket_depth == 0 && angle_depth == 0 => {
                 parts.push(&header[start..i]);
                 start = i + 1;
             }
@@ -801,11 +833,11 @@ fn record_flag(tok: &str, short: &mut Vec<String>, long: &mut Vec<String>) -> Op
 }
 
 fn is_plausible_arg_name(tok: &str) -> bool {
-    if tok.starts_with('-') || tok.len() > 24 {
+    if tok.starts_with('-') || tok.len() > 32 {
         return false;
     }
     tok.chars()
-        .all(|c| c.is_ascii_alphanumeric() || "_-./=".contains(c))
+        .all(|c| c.is_ascii_alphanumeric() || "_-./=[]:".contains(c))
 }
 
 fn merge_options(target: &mut Vec<OptionSpec>, incoming: Vec<OptionSpec>) {
@@ -971,5 +1003,89 @@ OPTIONS
             doc.find_long_option("--help-fallback").is_none(),
             "prose line in DESCRIPTION must not be parsed as an option"
         );
+    }
+
+    #[test]
+    fn parses_cobra_inherited_options_section_and_bracket_placeholder() {
+        let sample = "\
+NAME
+     gh-secret-set - Create or update secrets
+
+OPTIONS
+     -a, --app <string>
+            Set the application for a secret
+
+OPTIONS INHERITED FROM PARENT COMMANDS
+     -R, --repo <[HOST/]OWNER/REPO>
+            Select another repository using the [HOST/]OWNER/REPO format
+";
+        let doc = parse_rendered_manpage(
+            sample,
+            "gh-secret-set",
+            Some(1),
+            SourceProvenance::Unmatched,
+        );
+        let r = doc
+            .find_short_option("-R")
+            .expect("missing inherited -R option");
+        assert!(r.matches_long("--repo"));
+        assert_eq!(r.arg_cardinality, ArgCardinality::Required);
+        assert_eq!(r.arg_name.as_deref(), Some("[HOST/]OWNER/REPO"));
+        assert_eq!(
+            r.description,
+            "Select another repository using the [HOST/]OWNER/REPO format"
+        );
+        assert!(r.summary.contains("Select another repository"));
+        assert!(doc.find_long_option("--repo").is_some());
+        assert!(doc.find_short_option("-a").is_some());
+    }
+
+    #[test]
+    fn parses_option_headers_with_brackets_and_equals() {
+        let empty = HashMap::new();
+
+        let repo = parse_option_header("-R, --repo <[HOST/]OWNER/REPO>", &empty).unwrap();
+        assert_eq!(repo.short, vec!["-R"]);
+        assert_eq!(repo.long, vec!["--repo"]);
+        assert_eq!(repo.arg_cardinality, ArgCardinality::Required);
+        assert_eq!(repo.arg_name.as_deref(), Some("[HOST/]OWNER/REPO"));
+
+        let repo_eq = parse_option_header("--repo=<[HOST/]OWNER/REPO>", &empty).unwrap();
+        assert_eq!(repo_eq.long, vec!["--repo"]);
+        assert_eq!(repo_eq.arg_cardinality, ArgCardinality::Required);
+        assert_eq!(repo_eq.arg_name.as_deref(), Some("[HOST/]OWNER/REPO"));
+
+        let env_eq = parse_option_header("-e, --env <KEY=VALUE>", &empty).unwrap();
+        assert_eq!(env_eq.short, vec!["-e"]);
+        assert_eq!(env_eq.long, vec!["--env"]);
+        assert_eq!(env_eq.arg_cardinality, ArgCardinality::Required);
+        assert_eq!(env_eq.arg_name.as_deref(), Some("KEY=VALUE"));
+
+        let host_port = parse_option_header("-p [HOST:]PORT", &empty).unwrap();
+        assert_eq!(host_port.short, vec!["-p"]);
+        assert_eq!(host_port.arg_cardinality, ArgCardinality::Required);
+        assert_eq!(host_port.arg_name.as_deref(), Some("[HOST:]PORT"));
+
+        let in_place = parse_option_header("--in-place[=SUFFIX]", &empty).unwrap();
+        assert_eq!(in_place.long, vec!["--in-place"]);
+        assert_eq!(in_place.arg_cardinality, ArgCardinality::Optional);
+        assert_eq!(in_place.arg_name.as_deref(), Some("SUFFIX"));
+
+        let short_opt = parse_option_header("-i[SUFFIX]", &empty).unwrap();
+        assert_eq!(short_opt.short, vec!["-i"]);
+        assert_eq!(short_opt.arg_cardinality, ArgCardinality::Optional);
+        assert_eq!(short_opt.arg_name.as_deref(), Some("SUFFIX"));
+
+        let color = parse_option_header("--color [WHEN]", &empty).unwrap();
+        assert_eq!(color.long, vec!["--color"]);
+        assert_eq!(color.arg_cardinality, ArgCardinality::Optional);
+        assert_eq!(color.arg_name.as_deref(), Some("WHEN"));
+
+        let vis = parse_option_header(r#"-v, --visibility <string> (default "private")"#, &empty)
+            .unwrap();
+        assert_eq!(vis.short, vec!["-v"]);
+        assert_eq!(vis.long, vec!["--visibility"]);
+        assert_eq!(vis.arg_cardinality, ArgCardinality::Required);
+        assert_eq!(vis.arg_name.as_deref(), Some("string"));
     }
 }

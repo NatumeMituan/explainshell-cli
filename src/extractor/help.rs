@@ -395,7 +395,12 @@ fn is_options_heading(lower: &str) -> bool {
     let t = lower.trim_end_matches(':');
     matches!(
         t,
-        "options" | "flags" | "global flags" | "optional arguments" | "common options"
+        "options"
+            | "flags"
+            | "global flags"
+            | "optional arguments"
+            | "common options"
+            | "options inherited from parent commands"
     ) || t.ends_with(" options")
         || t.ends_with(" flags")
 }

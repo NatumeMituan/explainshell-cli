@@ -537,4 +537,29 @@ Change to directory before processing remaining files.
         assert!(c.matches_long("--cd"));
         assert_eq!(c.arg_cardinality, crate::model::ArgCardinality::Required);
     }
+
+    #[test]
+    fn parses_cobra_inherited_options_from_roff() {
+        let roff = r#"
+.TH "GH-SECRET-SET" "1" "Dec 2026" "GitHub CLI 2.108.0" "GitHub CLI manual"
+.SH NAME
+gh-secret-set - Create or update secrets
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+.TP
+\fB-R\fR, \fB--repo\fR \fB<[HOST/]OWNER/REPO>\fR
+Select another repository using the [HOST/]OWNER/REPO format
+"#;
+        let rendered = render_roff(roff);
+        let doc = parse_rendered_manpage(
+            &rendered,
+            "gh-secret-set",
+            Some(1),
+            SourceProvenance::Unmatched,
+        );
+        let r = doc.find_short_option("-R").expect("missing -R");
+        assert!(r.matches_long("--repo"));
+        assert_eq!(r.arg_cardinality, crate::model::ArgCardinality::Required);
+        assert_eq!(r.arg_name.as_deref(), Some("[HOST/]OWNER/REPO"));
+        assert!(r.summary.contains("Select another repository"));
+    }
 }
