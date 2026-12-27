@@ -31,6 +31,7 @@ Merging a `release-plz` Release PR is the sole automated release trigger (there 
 
 - To retry a platform job on a **Draft** release, run `release-linux.yml` or `release-macos.yml` via **Actions → Run workflow** (`workflow_dispatch`) or `gh workflow run release-linux.yml -f tag=v0.2.0`.
 - To deliberately overwrite an already-published release (prefer cutting a new patch version instead), pass `force=true` (`-f force=true`) or `--force` to the script.
+- Dispatched runs of `release-linux.yml`, `release-macos.yml`, and `release-finalize.yml` set `run-name` so the GitHub Actions run list shows the target tag (and `[force]` when `force=true`).
 
 ## Local macOS fallback (when GitHub macOS runners are queued)
 

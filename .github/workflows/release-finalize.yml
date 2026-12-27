@@ -1,4 +1,5 @@
 name: Release (Finalize)
+run-name: Finalize release ${{ inputs.tag }}${{ inputs.force == true && ' [force]' || '' }}
 
 on:
   workflow_dispatch:

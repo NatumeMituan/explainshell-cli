@@ -1,4 +1,5 @@
 name: Release (macOS)
+run-name: Release ${{ inputs.tag }} (macOS)${{ inputs.force == true && ' [force]' || '' }}
 
 on:
   workflow_dispatch:
