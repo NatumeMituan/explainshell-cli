@@ -39,36 +39,34 @@ See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or
 
 ## Install
 
-**Homebrew (macOS & Linux)** — installs prebuilt binary, man page, and completions automatically:
+`explainshell-cli` supports Linux and macOS. Choose one installation method below.
+
+### Homebrew
+
+Homebrew installs the prebuilt binary, man page, and shell completions.
 
 ```sh
 brew install NatumeMituan/tap/explainshell-cli
 ```
 
-**Shell installer (Linux & macOS)** — no build tools required:
+### Shell installer
+
+The installer downloads the prebuilt binary and sets up the man page and shell completions. No build tools are required.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh
 ```
 
-**From source (Cargo, requires Rust 1.88+):**
+### From source
+
+With Rust 1.88 or newer, use Cargo to install the binary. Run `explain setup` to add the man page and shell completions.
 
 ```sh
 cargo install --git https://github.com/NatumeMituan/explainshell-cli
 explain setup
 ```
 
-**Shell integration widget (optional)** — add to your shell config to explain the current command buffer inline without executing it (default key: **`Alt-E`**):
-
-```sh
-eval "$(explain init zsh)"      # ~/.zshrc
-eval "$(explain init bash)"     # ~/.bashrc (Bash 4.0+)
-explain init fish | source      # ~/.config/fish/config.fish
-```
-
-On macOS, `Option+E` requires Option-as-Meta (or press `Esc` then `e`, or pass `--key 'ctrl-x e'`) — see [Troubleshooting](docs/user/troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget).
-
-See [Installation](docs/user/installation.md) for custom prefixes, `cargo-binstall`, manual shell completions, upgrading, and uninstalling.
+See the [installation guide](docs/user/installation.md) for prebuilt archives, `cargo-binstall`, custom prefixes, upgrades, and removal.
 
 ## Quick start
 
@@ -97,6 +95,18 @@ explain corpus fetch ubuntu
 ```
 
 > **Tip:** Always place global options **before** the command string (e.g., `explain --format plain "tar -xzf app.tgz"`). Trailing flags are explained as part of the command.
+
+## Shell integration
+
+The shell widget lets you press **`Alt-E`** to explain the command you're typing without running it. To enable it, add the line for your shell to its configuration file.
+
+```sh
+eval "$(explain init zsh)"      # ~/.zshrc
+eval "$(explain init bash)"     # ~/.bashrc (Bash 4.0+)
+explain init fish | source      # ~/.config/fish/config.fish
+```
+
+On macOS, `Option+E` requires Option-as-Meta (or press `Esc` then `e`, or pass `--key 'ctrl-x e'`) — see [Troubleshooting](docs/user/troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget).
 
 ## Reading the output
 

@@ -2,27 +2,29 @@
 
 # Installation
 
-`explainshell-cli` distributes the `explain` binary along with its `explain(1)` man page and shell completions. Prebuilt binaries require **no Rust toolchain or build tools**.
+`explainshell-cli` supports Linux and macOS.
 
-## Recommended: zero-build-tools installs
+## Choose an installation method
 
-### Homebrew (macOS & Linux)
+Homebrew and the shell installer both set up the man page and shell completions automatically. If you install a prebuilt archive or use Cargo, run `explain setup` to add them.
 
-Installs the prebuilt binary, `explain(1)` man page, and `bash`/`zsh`/`fish` completions automatically—and removes them cleanly on `brew uninstall`:
+### Homebrew
+
+Homebrew installs the prebuilt binary, the `explain(1)` man page, and completions for Bash, Zsh, and Fish. `brew uninstall` removes all three components.
 
 ```sh
 brew install NatumeMituan/tap/explainshell-cli
 ```
 
-### Universal shell installer (Linux & macOS)
+### Shell installer
 
-Downloads the matching prebuilt GitHub Release tarball (static `musl` binaries on Linux, native ARM64/Intel binaries on macOS), verifies its SHA-256 checksum, installs `explain` into `~/.local/bin`, and runs `explain setup` to install the man page and completions for your detected shells:
+The installer downloads the release for your platform, verifies its SHA-256 checksum, and installs `explain` in `~/.local/bin`. It then runs `explain setup` for the man page and completions for detected shells. No build tools are required.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh
 ```
 
-Useful options (pass after `sh -s --`):
+Pass installer options after `sh -s --`.
 
 ```sh
 # Install into a custom prefix (e.g. /usr/local)
@@ -37,18 +39,24 @@ curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/
 
 `install.sh` never edits `~/.zshrc`, `~/.bashrc`, or other shell RC files. If `~/.local/bin`, `~/.local/share/man`, or `~/.zfunc` is missing from your environment, it prints the exact line to add.
 
-### Prebuilt archives & `cargo-binstall`
+### Prebuilt archives
 
-- Download tarballs and `SHA256SUMS.txt` directly from [GitHub Releases](https://github.com/NatumeMituan/explainshell-cli/releases). Each archive contains `explain`, `man/explain.1`, and pre-generated completions under `completions/`.
-- If you already use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall):
-  ```sh
-  cargo binstall explainshell-cli
-  explain setup
-  ```
+Download the archive for your platform and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/NatumeMituan/explainshell-cli/releases). Linux builds use static `musl` binaries. macOS builds are available for Apple Silicon and Intel.
 
-## Build from source (Cargo)
+Verify the checksum, extract the archive, and copy `explain` to a directory on your `PATH`. Run `explain setup` or install the bundled `man/explain.1` and files in `completions/` manually.
 
-Requires **Rust 1.88 or newer** (for `brush-parser`).
+### `cargo-binstall`
+
+If you already use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall), you can install the prebuilt binary without compiling it locally.
+
+```sh
+cargo binstall explainshell-cli
+explain setup
+```
+
+### From source
+
+Building with Cargo requires **Rust 1.88 or newer** for `brush-parser`. Choose either a local clone or a direct install from Git.
 
 ```sh
 # From a local clone
@@ -60,27 +68,34 @@ cargo install --path .
 cargo install --git https://github.com/NatumeMituan/explainshell-cli
 ```
 
-Cargo only installs the binary into `~/.cargo/bin/`. Run `explain setup` once afterward to install the man page and shell completions:
+Cargo installs the binary in `~/.cargo/bin/` by default. Run `explain setup` afterward to install the man page and shell completions.
 
 ```sh
 explain setup
 ```
 
-> **Note:** Local `man` pages are recommended for host-accurate explanations. If `mandoc` is installed on `PATH`, `explain` uses it automatically for higher formatting fidelity; otherwise the built-in pure-Rust roff renderer is used.
-
 ## Verify the installation
+
+Check the installed version and try an offline explanation.
 
 ```sh
 explain --version
-# explain 0.1.0
-
 explain --offline "tar -xzf app.tgz -C /opt"
+```
+
+If you installed the man page, check that your system can find it.
+
+```sh
 man explain
 ```
 
-## Managing completions & the man page (`explain setup`)
+Local man pages help `explain` match the tools on your system. It uses `mandoc` when available on `PATH` and falls back to its built-in Rust renderer.
 
-`explain setup` is the single command for installing or removing the embedded `explain(1)` man page and shell completions (`bash`, `zsh`, `fish`, `elvish`, and `powershell`):
+## Post-installation setup
+
+### Completions and man page
+
+Use `explain setup` to install or remove the man page and shell completions for Bash, Zsh, Fish, Elvish, and PowerShell. If you used Homebrew or the default shell installer, you can skip this step.
 
 ```sh
 # Preview what will be installed (writes nothing)
@@ -118,9 +133,9 @@ fpath=(~/.zfunc $fpath)
 autoload -Uz compinit && compinit
 ```
 
-### Manual generation / viewing without installing
+#### Manual generation
 
-You can still emit raw scripts or view the man page without writing files:
+To manage these files yourself, you can save a completion script or preview the man page directly.
 
 ```sh
 explain completions zsh > ~/.zfunc/_explain
@@ -128,9 +143,9 @@ explain manpage | man -l -      # Linux
 explain manpage | mandoc -a     # macOS
 ```
 
-## Enable the inline shell widget (optional)
+### Shell integration
 
-Neither `install.sh`, Homebrew, nor `explain setup` edits your shell RC files automatically. To enable the inline command-buffer widget (default key: **`Alt-E`**), add the line for your shell:
+The shell widget lets you press **`Alt-E`** to explain the command you're typing without running it. Installation leaves your shell configuration unchanged. To enable the widget, add the `explain init` line for your shell to the indicated file.
 
 ```sh
 # Zsh (~/.zshrc)
