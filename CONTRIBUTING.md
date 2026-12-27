@@ -61,11 +61,14 @@ The repository follows [Conventional Commits](https://www.conventionalcommits.or
 
 ## Keeping docs in sync
 
-When your change affects behavior or interfaces, update the matching documentation in the same PR:
+When your change affects behavior or interfaces, update the matching documentation at the same time.
+
+Consider `docs/`, `README.md`, `CONTRIBUTING.md`, `man/explain.1.in`, CLI help,
+Rust doc comments, and examples.
 
 | Change type | Update these docs |
 |---|---|
-| CLI flag or subcommand | [`docs/user/cli-reference.md`](docs/user/cli-reference.md), [`man/explain.1.in`](man/explain.1.in), and [`README.md`](README.md) if prominent |
+| CLI flag or subcommand | CLI help, [`docs/user/cli-reference.md`](docs/user/cli-reference.md), [`man/explain.1.in`](man/explain.1.in), and [`README.md`](README.md) if prominent |
 | `config.toml` key or env var | [`docs/user/configuration.md`](docs/user/configuration.md), [`man/explain.1.in`](man/explain.1.in), and [`docs/developer/storage-and-corpus.md`](docs/developer/storage-and-corpus.md) |
 | JSON output schema / `SpanKind` / `SourceProvenance` / hints | [`docs/user/json-output.md`](docs/user/json-output.md), [`docs/user/usage.md`](docs/user/usage.md), [`docs/developer/architecture.md`](docs/developer/architecture.md) |
 | Resolution cascade / `--os` target / `--help` security rules | [`docs/user/doc-sources-and-corpus-packs.md`](docs/user/doc-sources-and-corpus-packs.md), [`docs/developer/resolution-and-extraction.md`](docs/developer/resolution-and-extraction.md) |

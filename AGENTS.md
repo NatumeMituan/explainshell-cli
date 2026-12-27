@@ -1,10 +1,12 @@
-# Documentation
-
-Before each commit, check and update relevant documentation or create it as needed.
-Consider `docs/`, `README.md`, `CONTRIBUTING.md`, `man/explain.1.in`, CLI help,
-Rust doc comments, and examples.
-
 # Commits
 
-Use [Conventional Commits](CONTRIBUTING.md#commit-style) for every commit,
-e.g. `fix(parser): preserve quoted arguments`.
+## Before committing
+
+- Check and update relevant documentation or create it as needed.
+  See [Keeping docs in sync](CONTRIBUTING.md#keeping-docs-in-sync).
+- Cover new behavior with tests and run the
+  [required checks](CONTRIBUTING.md#checks-before-submitting).
+
+## Commit style
+
+Use [Conventional Commits](CONTRIBUTING.md#commit-style).
