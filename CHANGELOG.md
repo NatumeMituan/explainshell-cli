@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/NatumeMituan/explainshell-cli/compare/v0.2.0...v0.3.0) - 2026-12-27
+
+### Added
+
+- *(builtins)* add shell-aware builtin resolution and Fish support
+
+### Fixed
+
+- parse inherited option sections and bracketed arg placeholders
+- *(resolver)* enforce tier-by-tier local-first lookup and cache remote misses
+
+### Other
+
+- clarify pre-commit checks and documentation guidance
+- *(agents)* require documentation checks before each commit
+- *(release)* include version tag in release workflow run titles
+- *(release)* upgrade upload-artifact and download-artifact to Node 24
+- fix DeepWiki badge
+
 ## [0.2.0](https://github.com/NatumeMituan/explainshell-cli/compare/v0.1.1...v0.2.0) - 2026-12-27
 
 ### Added
