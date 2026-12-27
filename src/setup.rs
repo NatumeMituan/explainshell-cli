@@ -16,7 +16,7 @@ use clap_complete::{generate, Shell};
 
 use crate::cli::Cli;
 
-/// Embedded `explain(1)` man page source, stamped with `CARGO_PKG_VERSION` by `build.rs`
+/// Embedded `explain(1)` man page source, stamped with `CARGO_PKG_VERSION` and date by `build.rs`
 /// (shared with `explain manpage`).
 pub const MANPAGE: &str = include_str!(concat!(env!("OUT_DIR"), "/explain.1"));
 
@@ -845,6 +845,14 @@ mod tests {
         assert!(
             first_line.contains(&expected),
             "expected manpage .TH header to contain {expected}, got: {first_line}"
+        );
+        assert!(
+            !first_line.contains("@VERSION@"),
+            "unexpected unstamped @VERSION@ in manpage .TH header: {first_line}"
+        );
+        assert!(
+            !first_line.contains("@DATE@"),
+            "unexpected unstamped @DATE@ in manpage .TH header: {first_line}"
         );
     }
 

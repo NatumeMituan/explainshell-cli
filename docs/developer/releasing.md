@@ -17,7 +17,7 @@ Configured via [`release-plz.toml`](../../release-plz.toml) and [`.github/workfl
 
 1. Push Conventional Commits (`feat:`, `fix:`, etc.) to `main`.
 2. `release-plz-pr` opens or updates a **Release PR** that bumps `version` in `Cargo.toml` / `Cargo.lock` and updates `CHANGELOG.md` via `git-cliff`.
-   - `man/explain.1`'s `.TH` header version does **not** need manual bumping: `build.rs` stamps it automatically from `CARGO_PKG_VERSION` into `$OUT_DIR/explain.1` (embedded by `explain manpage` and `explain setup`, and packaged into release tarballs by `scripts/package-release.sh`).
+   - `man/explain.1.in`'s `.TH` `@VERSION@` and `@DATE@` placeholders do **not** need manual bumping: `build.rs` stamps both automatically into `$OUT_DIR/explain.1` (`@VERSION@` from `CARGO_PKG_VERSION`; `@DATE@` from `SOURCE_DATE_EPOCH`, falling back to the UTC `HEAD` git commit date, then the latest `CHANGELOG.md` release date; embedded by `explain manpage` and `explain setup`, and packaged into release tarballs by `scripts/package-release.sh`).
    - When the `release-plz` GitHub App secrets are configured, `CI` runs automatically on every Release PR (no `action_required` approval gate).
 3. Merge the Release PR when you are ready to release.
 4. `release-plz-release` creates the `vX.Y.Z` tag and a **Draft** GitHub Release pre-populated with the `CHANGELOG.md` notes (`git_only = true`, `release_always = false`, `git_release_draft = true`).
@@ -59,7 +59,7 @@ explain-vX.Y.Z-<target>/
 ├── LICENSE
 ├── README.md
 ├── man/
-│   └── explain.1          # generated via `explain manpage` (version-stamped)
+│   └── explain.1          # generated via `explain manpage` (version- and date-stamped)
 └── completions/
     ├── explain.bash
     ├── _explain

@@ -79,7 +79,7 @@ explainshell-cli/
 │   └── release-finalize.yml        # Manual finalize trigger (used by local Mac fallback)
 ├── Cargo.toml
 ├── release-plz.toml                # release-plz config (git-only, draft releases, CHANGELOG.md)
-├── build.rs                        # Computes EXTRACTOR_FINGERPRINT & stamps man/explain.1 version into OUT_DIR
+├── build.rs                        # Computes EXTRACTOR_FINGERPRINT & stamps man/explain.1.in @VERSION@ & @DATE@ into OUT_DIR/explain.1
 ├── install.sh                      # Universal curl | sh installer (verifies SHA-256, runs `explain setup`)
 ├── scripts/
 │   ├── package-release.sh          # Bundles binary, man page, completions, README, LICENSE + .sha256
@@ -110,7 +110,7 @@ explainshell-cli/
 ├── data/
 │   └── shell_builtins.json         # Embedded POSIX/Bash operators, redirections, builtins
 ├── man/
-│   └── explain.1                   # Hand-authored man(7) manual page (embedded via `explain manpage`)
+│   └── explain.1.in                # Hand-authored man(7) manual page template (`@VERSION@`, `@DATE@` stamped by build.rs)
 ├── src/
 │   ├── lib.rs                      # Shared library exports
 │   ├── main.rs                     # CLI entry point, exit codes, subcommand dispatch

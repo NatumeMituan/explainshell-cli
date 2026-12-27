@@ -700,7 +700,7 @@ fn corpus_rebuild_errors_cleanly_on_legacy_v1_pack_while_reads_still_work() {
 #[test]
 fn manpage_subcommand_outputs_embedded_roff() {
     let expected = explainshell_cli::setup::MANPAGE;
-    let raw = include_str!("../man/explain.1");
+    let raw = include_str!("../man/explain.1.in");
     let assert = cargo_bin_cmd!("explain")
         .args(["manpage"])
         .assert()
@@ -709,11 +709,22 @@ fn manpage_subcommand_outputs_embedded_roff() {
     let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
     let expected_header = format!("\"explainshell-cli {}\"", env!("CARGO_PKG_VERSION"));
     assert!(stdout.starts_with(".TH EXPLAIN 1"));
-    assert!(stdout
-        .lines()
-        .next()
-        .unwrap_or("")
-        .contains(&expected_header));
+    let first_line = stdout.lines().next().unwrap_or("");
+    assert!(first_line.contains(&expected_header));
+    assert!(first_line.contains("\"Explain Manual\""));
+    assert!(!stdout.contains("@VERSION@"));
+    assert!(!stdout.contains("@DATE@"));
+    let first_quoted = first_line.split('"').nth(1).unwrap_or("");
+    let date_bytes = first_quoted.as_bytes();
+    assert!(
+        date_bytes.len() == 10
+            && date_bytes[4] == b'-'
+            && date_bytes[7] == b'-'
+            && date_bytes[..4].iter().all(u8::is_ascii_digit)
+            && date_bytes[5..7].iter().all(u8::is_ascii_digit)
+            && date_bytes[8..10].iter().all(u8::is_ascii_digit),
+        "expected YYYY-MM-DD date in .TH header, got {first_quoted:?} in {first_line:?}"
+    );
     assert!(stdout.contains(".SH NAME"));
     assert!(stdout.contains(".SH OPTIONS"));
     assert!(stdout.contains(".SH SUBCOMMANDS"));
