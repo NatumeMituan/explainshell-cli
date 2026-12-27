@@ -11,7 +11,7 @@
 | Store | Backing Format | Rationale |
 |---|---|---|
 | **Local parse cache** (`local/<sha256>.json`) | Flat JSON files | Zero lock contention, human-inspectable, trivial to invalidate by `(mtime_unix_ns, size_bytes)`. |
-| **Remote single-page cache** (`remote/raw/` + `remote/parsed/`) | Flat JSON files | Keeps downloaded upstream sources across extractor upgrades while allowing stale parsed entries to be swept cleanly like `local/`. |
+| **Remote single-page cache** (`remote/raw/` + `remote/parsed/` + `remote/misses/`) | Flat JSON files | Keeps downloaded upstream sources across extractor upgrades, allows stale parsed entries to be swept cleanly like `local/`, and caches confirmed `404`/`410`/CGI misses for 24 hours. |
 | **Offline corpus packs** (`corpora/<pack>.db`) | Read-only SQLite `.db` | Single file (no inode bloat), `O(log N)` indexed many-to-one alias/section lookups without loading an index into RAM, standard `sqlite3` inspectability. |
 
 ---
@@ -24,7 +24,7 @@
 |---|---|---|---|
 | Config file | `~/.config/explainshell-cli/config.toml` | `~/Library/Application Support/explainshell-cli/config.toml` | `$XDG_CONFIG_HOME/explainshell-cli/config.toml` |
 | Local cache | `~/.cache/explainshell-cli/local/<sha256>.json` | `~/Library/Caches/explainshell-cli/local/<sha256>.json` | `$XDG_CACHE_HOME/explainshell-cli/local/` |
-| Remote cache | `~/.cache/explainshell-cli/remote/{raw,parsed}/<os>/<name>.json` | `~/Library/Caches/explainshell-cli/remote/{raw,parsed}/<os>/<name>.json` | `$XDG_CACHE_HOME/explainshell-cli/remote/` |
+| Remote cache | `~/.cache/explainshell-cli/remote/{raw,parsed,misses}/<os>/<name>.json` | `~/Library/Caches/explainshell-cli/remote/{raw,parsed,misses}/<os>/<name>.json` | `$XDG_CACHE_HOME/explainshell-cli/remote/` |
 | Corpus packs | `~/.local/share/explainshell-cli/corpora/<pack>.db` | `~/Library/Application Support/explainshell-cli/corpora/<pack>.db` | `$XDG_DATA_HOME/explainshell-cli/corpora/` |
 | Manifest | `<corpora_dir>/manifest.json` | `<corpora_dir>/manifest.json` | `<corpora_dir>/manifest.json` |
 
@@ -58,9 +58,10 @@ If `ProjectDirs::from` returns `None`, relative `.config/explainshell-cli`, `.ca
 ### Remote JSON Cache (`src/remote.rs`)
 - **Raw source store:** `<cache_remote_dir>/raw/<os.id()>/<safe_name>.json` containing `RemoteRawEntry { source_format, raw_source, section, url, aliases, fetched_at_unix_secs }` (`source_format` is `"roff"` for Ubuntu/Arch or `"rendered_text"` for FreeBSD/macOS). Never swept on extractor upgrades.
 - **Parsed store:** `<cache_remote_dir>/parsed/<os.id()>/<safe_name>.json` containing `{ extractor_version: String, doc: ParsedDoc }`. Protected by `remote/parsed/.extractor_fingerprint`; on mismatch, stale `parsed/<os>/` files and any legacy `remote/<os>/` files are swept cleanly.
-- **Lookup & offline reparse:** `RemoteCache::get` checks `parsed/` first; on a miss (such as after an extractor upgrade), it reads `raw/`, reparses locally via `parse_raw_entry`, writes the fresh `parsed/` entry, and returns it without any network access.
+- **Negative miss store:** `<cache_remote_dir>/misses/<os.id()>/<safe_name>.json` containing `{ checked_at_unix_secs: u64 }`. Written only for confirmed upstream misses (HTTP `404`/`410`, empty body, or CGI "no results" responses)—never for offline mode, timeouts, DNS errors, or `5xx` responses. Valid for `NEGATIVE_CACHE_TTL_SECS` (24 hours), preserved across `remote/parsed/` extractor sweeps, and automatically removed whenever `put_raw` or `put_parsed` stores a positive entry.
+- **Lookup & offline reparse:** `RemoteCache::get` checks `parsed/` first; on a miss (such as after an extractor upgrade), it reads `raw/`, reparses locally via `parse_raw_entry`, writes the fresh `parsed/` entry, and returns it without any network access. Before fetching upstream, the resolver checks `is_cached_miss` (unless `--no-cache`).
 - **Atomic write:** writes to `<safe_name>.json.tmp.<pid>` and renames into place.
-- **Management:** `explain cache stats` reports raw count, parsed count, and combined bytes; `explain cache clear` deletes files from both `raw/` and `parsed/` (plus any legacy `<os>/` dirs and the stamp file). `--no-cache` skips reading `RemoteCache` too, while still writing through on a successful fetch.
+- **Management:** `explain cache stats` reports raw count, parsed count, and combined bytes (including `misses/` bytes without inflating `raw_count`/`parsed_count`); `explain cache clear` deletes files from `raw/`, `parsed/`, and `misses/` (plus any legacy `<os>/` dirs and the stamp file). `--no-cache` skips reading `RemoteCache` (including `misses/`) too, while still writing through on a successful fetch or confirmed miss.
 
 ---
 

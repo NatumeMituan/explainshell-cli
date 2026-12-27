@@ -84,6 +84,7 @@ There are no `color` or `width` keys in `config.toml`; control those with `--col
 | `local/<sha256>.json` | Cached parsed local man pages and `--help` output. Automatically swept when `local/.extractor_fingerprint` mismatches the current binary, and invalidated per entry when the source file's modification time or size changes. |
 | `remote/raw/<os>/<name>.json` | Cached raw man page sources fetched from upstream servers. Kept across extractor upgrades so previously fetched pages stay usable offline. |
 | `remote/parsed/<os>/<name>.json` | Cached parsed remote man pages. Automatically swept when `remote/parsed/.extractor_fingerprint` mismatches and reparsed locally from `remote/raw/`. |
+| `remote/misses/<os>/<name>.json` | Cached negative entries for confirmed upstream man page misses (HTTP 404/410 or CGI no-results) with a 24-hour TTL. Cleared on a subsequent positive fetch or `explain cache clear`. |
 | `corpora/<pack>.db` | Installed read-only SQLite corpus packs (schema v2 embeds raw sources for offline `explain corpus rebuild`). |
 | `corpora/manifest.json` | Metadata index updated by `corpus install`, `corpus remove`, `corpus rebuild`, and default-destination `corpus fetch`/`build`. |
 

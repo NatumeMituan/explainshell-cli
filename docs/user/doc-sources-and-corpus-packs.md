@@ -6,26 +6,43 @@
 
 ## How lookup works
 
+`explain` resolves every command through a strict **5-tier chain** and **stops at the first tier that matches**. Whenever a command can be resolved locally (builtin, local `man` page, or `--help`), `explain` never opens corpus packs or touches the network—keeping explanations accurate for your machine and fast.
+
 ```mermaid
 flowchart TD
     A["Command to explain"] --> B{"--os matches host<br/>(or omitted)?"}
     B -->|Yes| C["1. Shell grammar & builtins"]
-    C --> D["2. Local man page (cached)"]
-    D --> E["3. Sandboxed --help (cached)"]
-    E --> F["4. Installed corpus packs"]
-    F --> G["5. Remote cache / upstream fetch<br/>(unless --offline)"]
-    G --> H["Unmatched + hint"]
+    C --> D["2. Local man page / --help (cached)"]
+    D --> E["3. Installed corpus packs"]
+    E --> F["4. Remote cache / upstream fetch<br/>(unless --offline)"]
+    F --> H["Unmatched + hint"]
 
-    B -->|No| I["1. Matching installed corpus packs"]
-    I --> J["2. Remote cache for target OS"]
-    J --> K["3. Upstream fetch for target OS<br/>(unless --offline)"]
-    K --> L["4. Shell builtins fallback"]
+    B -->|No| I["3. Matching installed corpus packs"]
+    I --> J["4. Remote cache / upstream fetch<br/>(unless --offline)"]
+    J --> L["5. Shell builtins fallback"]
     L --> H
 ```
 
-- **Host OS (default, or `--os <your-os>`):** Checks embedded shell builtins, local `man` pages (cached under `local/`), sandboxed `--help` probing (cached under `local/`), installed corpus packs, and finally your host OS's remote cache/upstream server (helpful in minimal Docker images without `man` pages).
-- **Another OS (e.g., `--os ubuntu` on macOS):** Skips local `man` and local `--help` completely so host docs never mix into cross-OS results. Looks strictly in corpus packs matching that OS, that OS's remote cache, and (unless `--offline`) its upstream server—falling back only to embedded shell builtins.
-- **Unmatched tokens** are never silently dropped; they appear as `[unmatched]`.
+### The 5-tier resolve chain
+
+| Tier | Source | Used when | What is checked inside this tier |
+|---|---|---|---|
+| **1** | **Embedded shell builtins** (POSIX, Bash, Zsh, Fish) | Default / host OS (and not `--source corpus`) | Base command name |
+| **2** | **Local documentation** (`man` page, then `--help`, both cached under `local/`) | Default / host OS (and not `--source corpus`) | Hyphenated `man` (`git-commit`, `string-match`) → base `man` → base `--help` → nested `--help` (only if parent lists the subcommand) |
+| **3** | **Installed offline SQLite corpus packs** | Not `--source local` | Hyphenated entry → base command name |
+| **4** | **Remote JSON cache → upstream HTTP fetch** | Not `--source local`, and either `--os <other_os>` or `--source auto` | Hyphenated entry → base command name (skips HTTP if `--offline` or `online_fallback = false`) |
+| **5** | **Embedded shell builtins fallback** | `--os <other_os>` or `--source corpus` (when Tiers 3–4 missed) | Base command name |
+
+If all enabled tiers miss, the command is marked `[unmatched]` (never silently dropped).
+
+### Fallback & subcommand rules
+
+- **Locally resolvable commands stay strictly local:** If a command is a shell builtin or has a local `man` page or `--help`, `explain` stops in Tier 1 or 2 and makes **zero network calls**—even when followed by positional arguments like `fd fish` or `grep pattern`.
+- **Subcommands vs. positional operands:** Within each tier, hyphenated subcommands (`git commit` → `git-commit`, `string match` → `string-match`) are checked before the base command, and nested `--help` probing (`docker compose up`) runs only when the local command explicitly lists that subcommand. Ordinary positional operands stay in the same tier instead of triggering speculative corpus or remote lookups.
+- **Offline corpus short-circuits the network:** Installed corpus packs are only consulted when local docs miss (or when `--source corpus` or `--os <other_os>` skips local docs). A corpus hit stops in Tier 3 and never triggers a remote fetch.
+- **When remote lookup happens (and caching):** Remote lookup runs only when neither local docs nor installed corpus packs match (and neither `--offline`, `--source local`, nor `online_fallback = false` is set, and not `--source corpus` on the host OS). Successful fetches and confirmed upstream misses (`404`/`410`/CGI no-results, cached for 24 hours) are stored under `remote/` so repeated lookups stay fast.
+- **Builtin fallback for cross-OS / `--source corpus`:** When local docs are skipped (`--os <other_os>` or `--source corpus`), target-OS corpus packs and remote docs get priority first; embedded shell builtins act as Tier 5 fallback so commands like `cd` or `export` still resolve instead of appearing as `[unmatched]`.
+- **Hints are always offline:** If a locally resolved command has an unrecognized flag (e.g., `sed --in-place` on macOS), `os_mismatch` hints only inspect already-installed local corpus packs—never the network.
 
 ## Controlling sources and network access
 
@@ -35,7 +52,7 @@ flowchart TD
 | `--shell <SHELL>` | Target `auto`, `posix`, `bash`, `zsh`, or `fish` for embedded builtins and Fish-bundled local man pages. `auto` checks the parent shell process first, then `$SHELL`. |
 | `--offline` | Disables all upstream HTTP requests for this run. Still reads local docs, cached remote pages, and installed corpus packs. |
 | `--source local` | Stops after local `man` and `--help` (never opens corpus packs or makes HTTP requests). |
-| `--source corpus` | Skips local `man` and `--help`, using corpus packs (and remote lookup when targeting another OS, or for hyphenated subcommands like `git-commit`). |
+| `--source corpus` | Skips local `man` and `--help`, using corpus packs (and remote lookup when targeting another OS). |
 | `--corpus <pack>` | Pins a specific installed corpus pack instead of using `corpus_order` or OS matching. |
 | `--help-fallback <policy>` | `auto` (default), `always`, or `never`. |
 

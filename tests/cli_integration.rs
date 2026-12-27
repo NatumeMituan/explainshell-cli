@@ -1439,3 +1439,87 @@ fn config_shell_setting_and_cli_overrides() {
     let auto_json: Value = serde_json::from_slice(&auto_out.get_output().stdout).unwrap();
     assert_eq!(auto_json["spans"][0]["source"]["shell"], "posix");
 }
+
+#[test]
+fn local_command_with_positional_arg_stays_local_without_corpus_or_remote() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, cache, data) = setup_xdg(tmp.path());
+
+    // Local MANPATH provides `fd(1)` but NOT `fd-fish(1)`.
+    let local_man = tmp.path().join("local_man").join("man1");
+    fs::create_dir_all(&local_man).unwrap();
+    fs::write(
+        local_man.join("fd.1"),
+        ".TH FD 1\n.SH NAME\nfd \\- find entries in the filesystem\n.SH OPTIONS\n.TP\n\\fB\\-H\\fR\nsearch hidden files\n",
+    )
+    .unwrap();
+
+    // Install a corpus pack containing a decoy `fd-fish(1)`.
+    let decoy_man = tmp.path().join("decoy_man").join("man1");
+    fs::create_dir_all(&decoy_man).unwrap();
+    fs::write(
+        decoy_man.join("fd-fish.1"),
+        ".TH FD-FISH 1\n.SH NAME\nfd-fish \\- decoy corpus subcommand\n",
+    )
+    .unwrap();
+    cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .args([
+            "corpus",
+            "build",
+            tmp.path().join("decoy_man").to_str().unwrap(),
+            "--name",
+            "decoy",
+            "--os",
+            "Decoy OS",
+        ])
+        .assert()
+        .success();
+
+    // Seed a decoy remote parsed cache entry for the host OS if detectable.
+    if let Some(host_os) = explainshell_cli::remote::TargetOs::detect_host() {
+        let rc = explainshell_cli::remote::RemoteCache::new(
+            tmp.path().join("cache/explainshell-cli/remote"),
+        );
+        let decoy_doc = explainshell_cli::model::ParsedDoc {
+            name: "fd-fish".to_string(),
+            section: Some(1),
+            aliases: vec![],
+            summary: "decoy remote subcommand".to_string(),
+            synopsis: None,
+            options: vec![],
+            subcommands: vec![],
+            provenance: explainshell_cli::model::SourceProvenance::RemoteMan {
+                os: host_os.id().to_string(),
+                page: "fd-fish".to_string(),
+                section: 1,
+                url: "https://example.com/fd-fish.1".to_string(),
+            },
+            extractor_version: explainshell_cli::model::EXTRACTOR_FINGERPRINT.to_string(),
+        };
+        rc.put_parsed(host_os, "fd-fish", &decoy_doc).unwrap();
+    }
+
+    // Run online default (`--source auto`, no `--offline`): must stay strictly local.
+    let assert = cargo_bin_cmd!("explain")
+        .env("XDG_CONFIG_HOME", &cfg)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("XDG_DATA_HOME", &data)
+        .env("MANPATH", tmp.path().join("local_man"))
+        .args(["--help-fallback", "never", "--format", "json", "fd fish"])
+        .assert()
+        .success();
+
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let spans = json["spans"].as_array().unwrap();
+    assert_eq!(spans.len(), 2, "expected command + positional: {json}");
+    assert_eq!(spans[0]["text"], "fd");
+    assert_eq!(spans[0]["kind"], "command");
+    assert_eq!(spans[0]["source"]["kind"], "local_man");
+    assert_eq!(spans[0]["source"]["page"], "fd");
+    assert_eq!(spans[1]["text"], "fish");
+    assert_eq!(spans[1]["kind"], "positional");
+    assert_eq!(spans[1]["source"]["kind"], "local_man");
+}

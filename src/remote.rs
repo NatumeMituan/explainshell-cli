@@ -1,7 +1,9 @@
 //! Upstream OS manpage fetchers (`ubuntu`, `arch`, `freebsd`, `macos`), the flat JSON
-//! `RemoteCache`, and `fetch_corpus_pack` for building local SQLite packs directly from upstream.
+//! `RemoteCache` (including TTL-bounded negative caching for confirmed 404/410 misses), and
+//! `fetch_corpus_pack` for building local SQLite packs directly from upstream.
 //!
-//! Key types: `TargetOs`, `RemoteCache`, `RemoteCacheStats`, and `CORE_COMMANDS`.
+//! Key types: `TargetOs`, `RemoteCache`, `RemoteCacheStats`, `RemoteFetchOutcome`,
+//! `NEGATIVE_CACHE_TTL_SECS`, and `CORE_COMMANDS`.
 //! See `docs/developer/resolution-and-extraction.md` and `docs/developer/storage-and-corpus.md`.
 
 use std::fs;
@@ -263,6 +265,36 @@ impl TargetOs {
 
 const STAMP_FILE: &str = ".extractor_fingerprint";
 
+/// Time-to-live (24 hours) for negatively cached confirmed upstream misses.
+pub const NEGATIVE_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
+
+/// Cached record for a confirmed upstream manpage miss (HTTP 404/410 or CGI "no results").
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RemoteMissEntry {
+    checked_at_unix_secs: u64,
+}
+
+/// Outcome of an upstream single-page fetch, distinguishing confirmed misses from
+/// transient transport/server failures so only confirmed misses are negatively cached.
+#[derive(Debug, Clone)]
+pub enum RemoteFetchOutcome {
+    Found(Box<(RemoteRawEntry, ParsedDoc)>),
+    NotFound,
+    Unavailable,
+}
+
+enum FetchBytesOutcome {
+    Found(Vec<u8>, String),
+    NotFound,
+    TransportError,
+}
+
+enum RawFetchOutcome {
+    Found(RemoteRawEntry),
+    NotFound,
+    Unavailable,
+}
+
 /// Cached raw upstream manpage source kept across extractor upgrades so
 /// `remote/parsed/` can be swept and reparsed offline without re-fetching.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -315,6 +347,10 @@ impl RemoteCache {
         self.dir.join("parsed")
     }
 
+    fn misses_dir(&self) -> PathBuf {
+        self.dir.join("misses")
+    }
+
     fn stamp_path(&self) -> PathBuf {
         self.parsed_dir().join(STAMP_FILE)
     }
@@ -329,6 +365,13 @@ impl RemoteCache {
     fn parsed_entry_path(&self, os: TargetOs, name: &str) -> PathBuf {
         let safe_name = sanitize_cache_name(name);
         self.parsed_dir()
+            .join(os.id())
+            .join(format!("{safe_name}.json"))
+    }
+
+    fn miss_entry_path(&self, os: TargetOs, name: &str) -> PathBuf {
+        let safe_name = sanitize_cache_name(name);
+        self.misses_dir()
             .join(os.id())
             .join(format!("{safe_name}.json"))
     }
@@ -374,7 +417,7 @@ impl RemoteCache {
                     continue;
                 }
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if name == "raw" || name == "parsed" {
+                if name == "raw" || name == "parsed" || name == "misses" {
                     continue;
                 }
                 if let Ok(sub_entries) = fs::read_dir(&path) {
@@ -423,6 +466,7 @@ impl RemoteCache {
         let tmp_path = os_dir.join(format!("{safe_name}.json.tmp.{}", std::process::id()));
         fs::write(&tmp_path, payload)?;
         fs::rename(&tmp_path, &final_path)?;
+        let _ = fs::remove_file(self.miss_entry_path(os, name));
         Ok(())
     }
 
@@ -440,6 +484,49 @@ impl RemoteCache {
         let payload =
             serde_json::to_vec(entry).context("failed to serialize remote raw cache entry")?;
         let final_path = self.raw_entry_path(os, name);
+        let safe_name = sanitize_cache_name(name);
+        let tmp_path = os_dir.join(format!("{safe_name}.json.tmp.{}", std::process::id()));
+        fs::write(&tmp_path, payload)?;
+        fs::rename(&tmp_path, &final_path)?;
+        let _ = fs::remove_file(self.miss_entry_path(os, name));
+        Ok(())
+    }
+
+    /// Returns true if a confirmed upstream miss for `(os, name)` is still within its TTL.
+    pub fn is_cached_miss(&self, os: TargetOs, name: &str) -> bool {
+        self.is_cached_miss_at(os, name, now_unix_secs())
+    }
+
+    fn is_cached_miss_at(&self, os: TargetOs, name: &str, now_secs: u64) -> bool {
+        let path = self.miss_entry_path(os, name);
+        let Ok(bytes) = fs::read(path) else {
+            return false;
+        };
+        let Ok(entry) = serde_json::from_slice::<RemoteMissEntry>(&bytes) else {
+            return false;
+        };
+        now_secs.saturating_sub(entry.checked_at_unix_secs) < NEGATIVE_CACHE_TTL_SECS
+    }
+
+    /// Records a confirmed upstream miss atomically via write-to-temp + rename.
+    pub fn put_miss(&self, os: TargetOs, name: &str) -> Result<()> {
+        self.put_miss_at(os, name, now_unix_secs())
+    }
+
+    fn put_miss_at(&self, os: TargetOs, name: &str, checked_at_unix_secs: u64) -> Result<()> {
+        let os_dir = self.misses_dir().join(os.id());
+        fs::create_dir_all(&os_dir).with_context(|| {
+            format!(
+                "failed to create remote miss cache dir {}",
+                os_dir.display()
+            )
+        })?;
+        let entry = RemoteMissEntry {
+            checked_at_unix_secs,
+        };
+        let payload =
+            serde_json::to_vec(&entry).context("failed to serialize remote miss cache entry")?;
+        let final_path = self.miss_entry_path(os, name);
         let safe_name = sanitize_cache_name(name);
         let tmp_path = os_dir.join(format!("{safe_name}.json.tmp.{}", std::process::id()));
         fs::write(&tmp_path, payload)?;
@@ -469,6 +556,7 @@ impl RemoteCache {
         }
         let (raw_count, raw_bytes) = count_os_subdir_json(&self.raw_dir());
         let (mut parsed_count, mut parsed_bytes) = count_os_subdir_json(&self.parsed_dir());
+        let (_, miss_bytes) = count_os_subdir_json(&self.misses_dir());
 
         // Include any un-swept legacy `remote/<os>/*.json` files in stats.
         for os_entry in fs::read_dir(&self.dir)? {
@@ -477,7 +565,7 @@ impl RemoteCache {
                 continue;
             }
             let dir_name = os_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if dir_name == "raw" || dir_name == "parsed" {
+            if dir_name == "raw" || dir_name == "parsed" || dir_name == "misses" {
                 continue;
             }
             for entry in fs::read_dir(os_path)? {
@@ -494,7 +582,7 @@ impl RemoteCache {
         Ok(RemoteCacheStats {
             raw_count,
             parsed_count,
-            total_bytes: raw_bytes + parsed_bytes,
+            total_bytes: raw_bytes + parsed_bytes + miss_bytes,
         })
     }
 
@@ -505,6 +593,7 @@ impl RemoteCache {
         let mut removed = 0usize;
         removed += clear_os_subdirs(&self.raw_dir());
         removed += clear_os_subdirs(&self.parsed_dir());
+        removed += clear_os_subdirs(&self.misses_dir());
         let stamp_path = self.stamp_path();
         if stamp_path.is_file() {
             let _ = fs::remove_file(&stamp_path);
@@ -515,7 +604,7 @@ impl RemoteCache {
                 continue;
             }
             let dir_name = os_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if dir_name == "raw" || dir_name == "parsed" {
+            if dir_name == "raw" || dir_name == "parsed" || dir_name == "misses" {
                 continue;
             }
             for entry in fs::read_dir(&os_path)? {
@@ -650,15 +739,28 @@ fn http_agent() -> &'static Agent {
     })
 }
 
-fn fetch_bytes(url: &str) -> Option<(Vec<u8>, String)> {
-    let mut resp = http_agent().get(url).call().ok()?;
+fn fetch_bytes_outcome(url: &str) -> FetchBytesOutcome {
+    let mut resp = match http_agent().get(url).call() {
+        Ok(resp) => resp,
+        Err(ureq::Error::StatusCode(404 | 410)) => return FetchBytesOutcome::NotFound,
+        Err(_) => return FetchBytesOutcome::TransportError,
+    };
     let final_url = resp.get_uri().to_string();
     let mut buf = Vec::new();
-    resp.body_mut().as_reader().read_to_end(&mut buf).ok()?;
-    if buf.is_empty() {
-        return None;
+    if resp.body_mut().as_reader().read_to_end(&mut buf).is_err() {
+        return FetchBytesOutcome::TransportError;
     }
-    Some((buf, final_url))
+    if buf.is_empty() {
+        return FetchBytesOutcome::NotFound;
+    }
+    FetchBytesOutcome::Found(buf, final_url)
+}
+
+fn fetch_bytes(url: &str) -> Option<(Vec<u8>, String)> {
+    match fetch_bytes_outcome(url) {
+        FetchBytesOutcome::Found(buf, final_url) => Some((buf, final_url)),
+        FetchBytesOutcome::NotFound | FetchBytesOutcome::TransportError => None,
+    }
 }
 
 fn is_valid_man_query(name: &str) -> bool {
@@ -673,11 +775,25 @@ fn is_valid_man_query(name: &str) -> bool {
 }
 
 /// Fetches and parses a single manpage from the official upstream server for `os`,
+/// returning an explicit outcome distinguishing confirmed misses from transport errors.
+pub fn fetch_manpage_with_raw_outcome(os: TargetOs, name: &str) -> RemoteFetchOutcome {
+    match fetch_manpage_raw_outcome(os, name, DEFAULT_SECTIONS) {
+        RawFetchOutcome::Found(raw) => {
+            let doc = parse_raw_entry(os, name, &raw);
+            RemoteFetchOutcome::Found(Box::new((raw, doc)))
+        }
+        RawFetchOutcome::NotFound => RemoteFetchOutcome::NotFound,
+        RawFetchOutcome::Unavailable => RemoteFetchOutcome::Unavailable,
+    }
+}
+
+/// Fetches and parses a single manpage from the official upstream server for `os`,
 /// returning both the raw source entry and the parsed document.
 pub fn fetch_manpage_with_raw(os: TargetOs, name: &str) -> Option<(RemoteRawEntry, ParsedDoc)> {
-    let raw = fetch_manpage_raw(os, name, DEFAULT_SECTIONS)?;
-    let doc = parse_raw_entry(os, name, &raw);
-    Some((raw, doc))
+    match fetch_manpage_with_raw_outcome(os, name) {
+        RemoteFetchOutcome::Found(pair) => Some(*pair),
+        RemoteFetchOutcome::NotFound | RemoteFetchOutcome::Unavailable => None,
+    }
 }
 
 /// Fetches and parses a single manpage from the official upstream server for `os`.
@@ -691,14 +807,21 @@ pub fn fetch_manpage_sections(os: TargetOs, name: &str, sections: &[u8]) -> Opti
 }
 
 pub fn fetch_manpage_raw(os: TargetOs, name: &str, sections: &[u8]) -> Option<RemoteRawEntry> {
+    match fetch_manpage_raw_outcome(os, name, sections) {
+        RawFetchOutcome::Found(raw) => Some(raw),
+        RawFetchOutcome::NotFound | RawFetchOutcome::Unavailable => None,
+    }
+}
+
+fn fetch_manpage_raw_outcome(os: TargetOs, name: &str, sections: &[u8]) -> RawFetchOutcome {
     if !is_valid_man_query(name) {
-        return None;
+        return RawFetchOutcome::NotFound;
     }
     match os {
-        TargetOs::Ubuntu => fetch_ubuntu_raw(name, sections, 0),
-        TargetOs::Arch => fetch_arch_raw(name, sections),
-        TargetOs::Freebsd => fetch_freebsd_cgi_raw(name, sections, None),
-        TargetOs::Macos => fetch_freebsd_cgi_raw(name, sections, Some(MACOS_MANPATH)),
+        TargetOs::Ubuntu => fetch_ubuntu_raw_outcome(name, sections, 0),
+        TargetOs::Arch => fetch_arch_raw_outcome(name, sections),
+        TargetOs::Freebsd => fetch_freebsd_cgi_raw_outcome(name, sections, None),
+        TargetOs::Macos => fetch_freebsd_cgi_raw_outcome(name, sections, Some(MACOS_MANPATH)),
     }
 }
 
@@ -709,11 +832,17 @@ fn now_unix_secs() -> u64 {
         .as_secs()
 }
 
-fn fetch_ubuntu_raw(name: &str, sections: &[u8], so_depth: u8) -> Option<RemoteRawEntry> {
+fn fetch_ubuntu_raw_outcome(name: &str, sections: &[u8], so_depth: u8) -> RawFetchOutcome {
+    let mut saw_error = false;
     for &sec in sections {
         let url = format!("{UBUNTU_BASE}/man{sec}/{name}.{sec}.gz");
-        let Some((bytes, _)) = fetch_bytes(&url) else {
-            continue;
+        let bytes = match fetch_bytes_outcome(&url) {
+            FetchBytesOutcome::Found(bytes, _) => bytes,
+            FetchBytesOutcome::NotFound => continue,
+            FetchBytesOutcome::TransportError => {
+                saw_error = true;
+                continue;
+            }
         };
         let mut decoder = GzDecoder::new(bytes.as_slice());
         let mut source = String::new();
@@ -723,19 +852,21 @@ fn fetch_ubuntu_raw(name: &str, sections: &[u8], so_depth: u8) -> Option<RemoteR
         if let Some(target_rel) = detect_so_redirect(&source) {
             if so_depth < 2 {
                 if let Some((target_name, target_sec)) = parse_so_target(&target_rel, sec) {
-                    if let Some(mut entry) =
-                        fetch_ubuntu_raw(&target_name, &[target_sec], so_depth + 1)
-                    {
-                        if !entry.aliases.iter().any(|a| a == name) {
-                            entry.aliases.push(name.to_string());
+                    match fetch_ubuntu_raw_outcome(&target_name, &[target_sec], so_depth + 1) {
+                        RawFetchOutcome::Found(mut entry) => {
+                            if !entry.aliases.iter().any(|a| a == name) {
+                                entry.aliases.push(name.to_string());
+                            }
+                            return RawFetchOutcome::Found(entry);
                         }
-                        return Some(entry);
+                        RawFetchOutcome::Unavailable => saw_error = true,
+                        RawFetchOutcome::NotFound => {}
                     }
                 }
             }
             continue;
         }
-        return Some(RemoteRawEntry {
+        return RawFetchOutcome::Found(RemoteRawEntry {
             source_format: RawSourceFormat::Roff,
             raw_source: source,
             section: sec,
@@ -744,40 +875,57 @@ fn fetch_ubuntu_raw(name: &str, sections: &[u8], so_depth: u8) -> Option<RemoteR
             fetched_at_unix_secs: now_unix_secs(),
         });
     }
-    None
+    if saw_error {
+        RawFetchOutcome::Unavailable
+    } else {
+        RawFetchOutcome::NotFound
+    }
 }
 
-fn fetch_arch_raw(name: &str, sections: &[u8]) -> Option<RemoteRawEntry> {
+fn fetch_arch_raw_outcome(name: &str, sections: &[u8]) -> RawFetchOutcome {
+    let mut saw_error = false;
     // First try auto-section endpoint (single request; follows 302 redirect).
     let auto_url = format!("{ARCH_BASE}/{name}.raw");
-    if let Some((bytes, final_url)) = fetch_bytes(&auto_url) {
-        let section = parse_arch_section_from_url(&final_url);
-        if section.is_none_or(|s| sections.contains(&s)) {
-            let source = String::from_utf8_lossy(&bytes).into_owned();
-            if source.trim().starts_with('.') || source.contains(".TH") || source.contains(".Dd") {
-                return Some(RemoteRawEntry {
-                    source_format: RawSourceFormat::Roff,
-                    raw_source: source,
-                    section: section.unwrap_or(1),
-                    url: final_url,
-                    aliases: Vec::new(),
-                    fetched_at_unix_secs: now_unix_secs(),
-                });
+    match fetch_bytes_outcome(&auto_url) {
+        FetchBytesOutcome::Found(bytes, final_url) => {
+            let section = parse_arch_section_from_url(&final_url);
+            if section.is_none_or(|s| sections.contains(&s)) {
+                let source = String::from_utf8_lossy(&bytes).into_owned();
+                if source.trim().starts_with('.')
+                    || source.contains(".TH")
+                    || source.contains(".Dd")
+                {
+                    return RawFetchOutcome::Found(RemoteRawEntry {
+                        source_format: RawSourceFormat::Roff,
+                        raw_source: source,
+                        section: section.unwrap_or(1),
+                        url: final_url,
+                        aliases: Vec::new(),
+                        fetched_at_unix_secs: now_unix_secs(),
+                    });
+                }
             }
         }
+        FetchBytesOutcome::NotFound => return RawFetchOutcome::NotFound,
+        FetchBytesOutcome::TransportError => saw_error = true,
     }
 
     // Fallback to explicit section endpoints if auto-redirect picked a library section (e.g. 3).
     for &sec in sections {
         let url = format!("{ARCH_BASE}/{name}.{sec}.raw");
-        let Some((bytes, final_url)) = fetch_bytes(&url) else {
-            continue;
+        let (bytes, final_url) = match fetch_bytes_outcome(&url) {
+            FetchBytesOutcome::Found(b, u) => (b, u),
+            FetchBytesOutcome::NotFound => continue,
+            FetchBytesOutcome::TransportError => {
+                saw_error = true;
+                continue;
+            }
         };
         let source = String::from_utf8_lossy(&bytes).into_owned();
         if !source.trim().starts_with('.') && !source.contains(".TH") && !source.contains(".Dd") {
             continue;
         }
-        return Some(RemoteRawEntry {
+        return RawFetchOutcome::Found(RemoteRawEntry {
             source_format: RawSourceFormat::Roff,
             raw_source: source,
             section: sec,
@@ -786,14 +934,19 @@ fn fetch_arch_raw(name: &str, sections: &[u8]) -> Option<RemoteRawEntry> {
             fetched_at_unix_secs: now_unix_secs(),
         });
     }
-    None
+    if saw_error {
+        RawFetchOutcome::Unavailable
+    } else {
+        RawFetchOutcome::NotFound
+    }
 }
 
-fn fetch_freebsd_cgi_raw(
+fn fetch_freebsd_cgi_raw_outcome(
     name: &str,
     sections: &[u8],
     manpath: Option<&str>,
-) -> Option<RemoteRawEntry> {
+) -> RawFetchOutcome {
+    let mut saw_error = false;
     for &sec in sections {
         let url = match manpath {
             Some(mp) => {
@@ -801,8 +954,13 @@ fn fetch_freebsd_cgi_raw(
             }
             None => format!("{FREEBSD_CGI}?query={name}&sektion={sec}&format=ascii"),
         };
-        let Some((bytes, _)) = fetch_bytes(&url) else {
-            continue;
+        let bytes = match fetch_bytes_outcome(&url) {
+            FetchBytesOutcome::Found(b, _) => b,
+            FetchBytesOutcome::NotFound => continue,
+            FetchBytesOutcome::TransportError => {
+                saw_error = true;
+                continue;
+            }
         };
         let text = String::from_utf8_lossy(&bytes).into_owned();
         if text.trim().is_empty()
@@ -812,7 +970,7 @@ fn fetch_freebsd_cgi_raw(
         {
             continue;
         }
-        return Some(RemoteRawEntry {
+        return RawFetchOutcome::Found(RemoteRawEntry {
             source_format: RawSourceFormat::RenderedText,
             raw_source: text,
             section: sec,
@@ -821,7 +979,11 @@ fn fetch_freebsd_cgi_raw(
             fetched_at_unix_secs: now_unix_secs(),
         });
     }
-    None
+    if saw_error {
+        RawFetchOutcome::Unavailable
+    } else {
+        RawFetchOutcome::NotFound
+    }
 }
 
 /// Parses the section digit from an Arch Linux raw manpage URL such as
@@ -1067,5 +1229,75 @@ mod tests {
         let stats_after = upgraded.stats().unwrap();
         assert_eq!(stats_after.raw_count, 0);
         assert_eq!(stats_after.parsed_count, 0);
+    }
+
+    #[test]
+    fn remote_cache_negative_miss_ttl_override_sweep_and_clear() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(tmp.path().to_path_buf());
+        let base_ts = 1_700_000_000u64;
+
+        assert!(!cache.is_cached_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts));
+        cache
+            .put_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts)
+            .unwrap();
+        assert!(cache.is_cached_miss_at(
+            TargetOs::Ubuntu,
+            "fd-fish",
+            base_ts + NEGATIVE_CACHE_TTL_SECS - 1
+        ));
+        assert!(!cache.is_cached_miss_at(
+            TargetOs::Ubuntu,
+            "fd-fish",
+            base_ts + NEGATIVE_CACHE_TTL_SECS
+        ));
+        assert!(!cache.is_cached_miss_at(TargetOs::Arch, "fd-fish", base_ts));
+
+        // Miss entries contribute to total_bytes without inflating raw_count/parsed_count.
+        let stats = cache.stats().unwrap();
+        assert_eq!(stats.raw_count, 0);
+        assert_eq!(stats.parsed_count, 0);
+        assert!(stats.total_bytes > 0);
+
+        // Extractor sweep on parsed/ must preserve misses/ and not treat it as a legacy dir.
+        fs::create_dir_all(tmp.path().join("parsed/ubuntu")).unwrap();
+        fs::write(tmp.path().join("parsed").join(STAMP_FILE), "stale").unwrap();
+        let upgraded = RemoteCache::new(tmp.path().to_path_buf());
+        assert!(upgraded
+            .get_parsed(TargetOs::Ubuntu, "nonexistent")
+            .is_none());
+        assert!(upgraded.is_cached_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts));
+
+        // put_raw clears an existing negative miss entry.
+        let raw = RemoteRawEntry {
+            source_format: RawSourceFormat::Roff,
+            raw_source: ".TH FD-FISH 1\n.SH NAME\nfd-fish \\- test\n".into(),
+            section: 1,
+            url: "https://example.com/fd-fish.1.gz".into(),
+            aliases: vec![],
+            fetched_at_unix_secs: base_ts,
+        };
+        upgraded.put_raw(TargetOs::Ubuntu, "fd-fish", &raw).unwrap();
+        assert!(!upgraded.is_cached_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts));
+
+        // put_parsed also clears an existing negative miss entry.
+        upgraded
+            .put_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts)
+            .unwrap();
+        assert!(upgraded.is_cached_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts));
+        let doc = parse_raw_entry(TargetOs::Ubuntu, "fd-fish", &raw);
+        upgraded
+            .put_parsed(TargetOs::Ubuntu, "fd-fish", &doc)
+            .unwrap();
+        assert!(!upgraded.is_cached_miss_at(TargetOs::Ubuntu, "fd-fish", base_ts));
+
+        // clear() removes miss entries too.
+        upgraded
+            .put_miss_at(TargetOs::Ubuntu, "still-missing", base_ts)
+            .unwrap();
+        let cleared = upgraded.clear().unwrap();
+        assert_eq!(cleared, 3);
+        assert!(!upgraded.is_cached_miss_at(TargetOs::Ubuntu, "still-missing", base_ts));
+        assert_eq!(upgraded.stats().unwrap().total_bytes, 0);
     }
 }

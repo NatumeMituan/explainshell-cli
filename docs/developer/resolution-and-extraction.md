@@ -8,16 +8,36 @@ This document covers the OS-aware documentation lookup cascade, embedded shell d
 
 ## 1. OS-Aware Resolution Cascade (`src/resolver.rs`)
 
-First, `resolve_with_subcommands` checks up to 2 hyphenated subcommand tokens (`base-sub1-sub2`, then `base-sub1`) via `resolve_exact_subcommand` (local `man` → corpus → remote) before calling `resolve_command` for the base command. Nested `--help` subcommand probing runs only if hyphenated lookup misses, the base `ParsedDoc` lists that subcommand (`find_subcommand`), `source_mode != SourceMode::Corpus`, and `target_matches_host()`.
+> [!IMPORTANT]
+> **Architectural Invariant: Strict Tier-by-Tier Local-First Resolution**
+>
+> This cascade is a non-negotiable correctness and performance constraint—do not break it when changing `src/resolver.rs` or `src/matcher/`.
+>
+> - **Never cross tiers speculatively:** Always check hyphenated subcommands (`base-sub1-sub2`, `base-sub1`) and then `base_cmd` *within the current tier* before moving to the next tier. Never query corpus packs or remote servers for `base-sub` before checking whether `base` resolves locally.
+> - **Stop on first matching tier:** Once a command resolves in a tier, return immediately without consulting slower tiers.
+> - **Why both correctness and speed depend on this:**
+>   - *Correctness:* Host BSD/GNU/Fish documentation is never shadowed by corpus or remote decoys.
+>   - *Performance:* Locally resolvable commands (such as `fd fish` or `echo hello`) incur zero corpus opens and zero HTTP requests.
+> - **Single local-only exception:** After a local doc (`LocalMan` or `LocalHelp`) resolves with unmatched flags, `maybe_add_os_mismatch_hints` inspects already-installed local SQLite corpus packs to emit `os_mismatch` hints—never the network.
+
+| Tier | Source | Active when | Lookup order inside tier |
+|---|---|---|---|
+| **1** | Embedded shell builtins (`data/shell_builtins.json`, shell-aware) | `source != corpus && target_matches_host()` | `base_cmd` |
+| **2** | Local docs (`man` + local JSON cache, then `--help` + local JSON cache) | `source != corpus && target_matches_host()` | hyphenated `man` (`base-sub1-sub2`, `base-sub1`) → base `man` → base `--help` → nested local `--help` (only if parent lists the subcommand) |
+| **3** | Installed offline SQLite corpus packs | `source != local` | hyphenated (`base-sub1-sub2`, `base-sub1`) → `base_cmd` |
+| **4** | Remote JSON cache (`raw`/`parsed`/`misses`) → upstream HTTP fetch (unless `--offline`) | `source != local && (!target_matches_host() \|\| source == auto)` | hyphenated (`base-sub1-sub2`, `base-sub1`) → `base_cmd` |
+| **5** | Embedded shell builtins fallback | `!(source != corpus && target_matches_host())` (i.e. `--os <other>` or `--source corpus`) | `base_cmd` |
+
+`resolve_with_subcommands` uses this exact 5-tier cascade: it collects up to 2 candidate subcommand tokens, evaluates each enabled tier in order, and stops as soon as a base command resolves in that tier (so a local command with a positional argument like `fd fish` never falls through to corpus or remote). Nested `--help` subcommand probing runs only if hyphenated local lookup misses, the local base `ParsedDoc` lists that subcommand (`find_subcommand`), `source_mode != SourceMode::Corpus`, and `target_matches_host()`.
 
 In `resolve_command`, lookup depends on whether `--os` matches the host OS (omitting `--os` behaves identically to passing `--os <host_os>`):
 
 ### Default or `--os <host_os>` (`target_matches_host() == true`)
 1. **Embedded shell grammar & builtins** (`data/shell_builtins.json`) — zero I/O (only when `subcommands.is_empty()` and `source_mode != Corpus`). Uses the active `ShellDialect` (from `--shell`, `config.toml` `shell`, parent shell process, or `$SHELL`, defaulting to `posix`).
-2. **Local `man` page (with local JSON cache)** — `resolve_local_man` locates the file first (searching `MANPATH`, then `/opt/homebrew/share/man`, `/usr/local/share/man`, `/usr/share/man`, and—when `shell == ShellDialect::Fish`—`/opt/homebrew/share/fish/man`, `/usr/local/share/fish/man`, `/usr/share/fish/man`; rejecting empty/`.`/`..` or names containing `/` or `\`, and finally falling back to `man -w <section> <name>`). Section priority is **`1, 8, 6, 5`** so user/admin commands always win over C library section `3`. Before extracting, it stats the canonical file and checks `$XDG_CACHE_HOME/.../local/<sha256>.json` (keyed with `"local_man"`). Extracted docs are written through to the local JSON cache even when `--no-cache` bypassed reading.
+2. **Local `man` page (with local JSON cache)** — `resolve_local_man` locates the file first (searching `MANPATH`, then `/opt/homebrew/share/man`, `/usr/local/share/man`, `/usr/share/man`, and—when `shell == ShellDialect::Fish`—`/opt/homebrew/share/fish/man`, `/usr/local/share/fish/man`, `/usr/share/fish/man`, checking common section suffixes like `.1ssl` and `.1m` and rejecting empty/`.`/`..` or names containing `/` or `\`). On a miss, it queries `manpath -q` (fallback `manpath`) once per process via `OnceLock` and searches any remaining directories directly; only when `manpath` is unavailable does it fall back to `man -w <name>` (and then `man -w <section> <name>`). Section priority is **`1, 8, 6, 5`** so user/admin commands always win over C library section `3`. Before extracting, it stats the canonical file and checks `$XDG_CACHE_HOME/.../local/<sha256>.json` (keyed with `"local_man"`). Extracted docs are written through to the local JSON cache even when `--no-cache` bypassed reading.
 3. **Local `--help` fallback (with local JSON cache)** — runs only when no local `man` page matches and `--help-fallback` allows it (Section 4). Resolves and stats the binary first, checks the local JSON cache (keyed with `"local_help"`), and writes through only when at least one of `options`, `subcommands`, or `summary` is non-empty.
 4. **Installed SQLite corpus packs** — opened lazily read-only in `--corpus` or `config.toml` `corpus_order` priority, followed by any remaining installed packs.
-5. **Remote JSON cache / upstream fetch for the host OS** — when `source_mode == Auto`, checks `$XDG_CACHE_HOME/.../remote/{raw,parsed}/<os>/<name>.json` (unless `--no-cache`, reparsing offline from `remote/raw/` if `remote/parsed/` was swept after an extractor change) and, unless `--offline` (or `online_fallback = false`), fetches the host OS's manpage from its official upstream server and writes through to both `remote/raw/` and `remote/parsed/`.
+5. **Remote JSON cache / upstream fetch for the host OS** — when `source_mode == Auto` and earlier tiers missed, checks `$XDG_CACHE_HOME/.../remote/{raw,parsed}/<os>/<name>.json` and `$XDG_CACHE_HOME/.../remote/misses/<os>/<name>.json` (unless `--no-cache`, reparsing offline from `remote/raw/` if `remote/parsed/` was swept after an extractor change) and, unless `--offline` (or `online_fallback = false`), fetches the host OS's manpage from its official upstream server, writing through to `remote/raw/` and `remote/parsed/` on success or `remote/misses/` (24-hour TTL) on confirmed `404`/`410`/CGI misses. Transport/DNS/timeout/`5xx` failures are never negatively cached.
 6. **Explicit `Unmatched`** — emits a `try_target_os` hint suggesting `--os <default_alternative>` (listing all four supported OSes in `message`).
 
 ### Explicit Other OS (`--os <other_os>`)
@@ -30,7 +50,7 @@ Skips local `man` and local `--help` completely so host docs never leak into cro
 
 ### Mode Overrides
 - **`--source local`:** stops after local `man` and `--help` (never touches corpus packs or remote servers). On `--os <other_os>`, only embedded builtins remain.
-- **`--source corpus`:** skips local `man` and `--help`, uses corpus packs (and embedded builtins fallback for base commands). On `--os <other_os>`, remote cache/fetch is enabled. Note: on the host OS, `resolve_command` blocks remote lookup under `--source corpus`, whereas `resolve_exact_subcommand` currently only checks `source_mode != SourceMode::Local` (so hyphenated subcommands like `git-commit` still consult `resolve_remote`).
+- **`--source corpus`:** skips local `man` and `--help`, uses corpus packs (and embedded builtins fallback for base commands). On the host OS, remote lookup is blocked (including for hyphenated subcommands). On `--os <other_os>`, remote cache/fetch is enabled.
 - **`--offline` (or `online_fallback = false`):** disables all HTTP requests while still reading `RemoteCache` (unless `--no-cache`).
 - **`--no-cache`:** sets `ctx.use_cache = false`, bypassing reads from **both** `LocalCache` and `RemoteCache` (while still writing through new results on extraction/fetch).
 

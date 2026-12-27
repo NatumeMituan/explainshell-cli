@@ -59,14 +59,15 @@ Top-level segments are handled in `match_input`:
 
 ## 3. Multi-Level Subcommand Resolution (`src/resolver.rs`)
 
-To support tools such as `git`, `docker`, `kubectl`, `cargo`, and `gh` without blindly probing `--help` on arbitrary positional arguments (like `grep pattern`), `resolve_with_subcommands`:
+To support tools such as `git`, `docker`, `kubectl`, `cargo`, and `gh` without blindly probing `--help` on arbitrary positional arguments (like `grep pattern`) or firing speculative remote lookups for local commands (like `fd fish`), `resolve_with_subcommands` runs a strict tier-by-tier cascade:
 
 1. Collects up to two leading non-flag words, stopping at the first token that is empty, starts with `-`, contains `/`, `.`, or `=`, or contains any character outside `[A-Za-z0-9_-]`.
-2. Checks longest hyphenated documentation first (`base-sub1-sub2`, then `base-sub1`) across:
-   - Local `man` (when `source_mode != Corpus && target_matches_host()`),
-   - Installed corpus packs (when `source_mode != Local`),
-   - Remote cache / upstream fetch (when `source_mode != Local`).
-3. Otherwise resolves the base command and—only when `source_mode != Corpus && target_matches_host()`—probes `<cmd> <sub1> --help` (and `<cmd> <sub1> <sub2> --help`) **only** when the parent `ParsedDoc.subcommands` explicitly lists that subcommand name.
+2. Evaluates each enabled tier in order, checking longest hyphenated documentation (`base-sub1-sub2`, then `base-sub1`) before the base command within that tier, and stops as soon as the base command resolves:
+   - **Embedded builtins** (when `source_mode != Corpus && target_matches_host()`), zero I/O.
+   - **Local docs** (when `source_mode != Corpus && target_matches_host()`): hyphenated local `man`, then base local `man`/`--help`, and—only when the parent `ParsedDoc.subcommands` explicitly lists that subcommand name—nested `<cmd> <sub1> --help` (and `<cmd> <sub1> <sub2> --help`).
+   - **Installed corpus packs** (when `source_mode != Local`): hyphenated corpus entry, then base corpus entry.
+   - **Remote cache / upstream fetch** (when `source_mode != Local && (!target_matches_host() || source_mode == Auto)`): hyphenated remote entry, then base remote entry (respecting 24-hour confirmed-miss negative cache entries under `remote/misses/`).
+   - **Embedded builtins fallback** (when targeting another OS or `--source corpus`).
 
 ---
 

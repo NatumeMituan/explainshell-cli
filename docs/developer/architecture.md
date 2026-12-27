@@ -8,7 +8,7 @@
 
 Four principles drive every architectural choice:
 
-1. **Local-first OS accuracy:** BSD and GNU tools diverge in subtle ways (`sed -i`, `tar`, `date`). Explanations resolve against the exact manpages and binaries installed on the host machine first.
+1. **Local-first OS accuracy & speed:** BSD, GNU, and shell dialects diverge in subtle ways (`sed -i`, `tar`, `date`, `type`). Lookup enforces a strict tier-by-tier local-first invariant (`builtins → local → corpus → remote → builtin fallback`) and stops as soon as a command resolves in a tier—so locally resolvable commands never consult corpus packs or the network, even when followed by positional arguments or speculative subcommand tokens. (See [Resolution & extraction](resolution-and-extraction.md#1-os-aware-resolution-cascade-srcresolverrs).)
 2. **Explicit source provenance:** Every explained span carries a structured `SourceProvenance` tag rendered visibly alongside the explanation—never mixing local and fallback docs silently or hiding where text came from.
 3. **Zero-daemon embedded storage:** Local parse results and on-demand remote fetches live in flat JSON files. Optional cross-OS corpus packs are read-only SQLite `.db` files opened in-process only on fallback or OS-mismatch hint checks, and closed immediately on exit—no background process, no open ports, and no idle memory overhead.
 4. **Independent corpus pipeline:** Offline fallback packs are built from distribution manpage trees, archives, or direct upstream fetches using the repository's own extractor—never by relying on or scraping third-party explanation websites.
@@ -51,7 +51,7 @@ flowchart TD
 
 1. **Input & Parse:** The CLI accepts a quoted command string, `-- <cmd> <args...>`, or stdin (`-`). `brush-parser` tokenizes with exact byte spans and validates POSIX/Bash grammar; syntax errors exit with code `2` and a caret diagnostic.
 2. **Match & Unwrap:** The matcher walks segments left-to-right, unwraps compound commands (`sudo`, `env`, `timeout`, `xargs`, `find -exec`, `sh -c`), clusters short flags, pairs flag arguments via `group_id`, handles command quirks, and records explicit provenance on every span.
-3. **Resolve & Cache:** Each command resolves through a deterministic OS-aware cascade. When `--os` is omitted or matches the host OS, embedded builtins, local `man` (checked against the local JSON cache), and `--help` (checked against the local JSON cache) run first, then installed corpus packs, then on-demand remote fetch for the host OS (unless `--offline`). When `--os` targets a different OS, local docs are skipped and lookup runs strictly against that target OS's corpus packs and remote cache/upstream server (with embedded builtins as a final fallback).
+3. **Resolve & Cache:** Each command resolves through a strict, deterministic 5-tier OS-aware cascade, stopping at the first tier that matches. When `--os` is omitted or matches the host OS, embedded builtins, local `man` (checked against the local JSON cache), and `--help` (checked against the local JSON cache) run first, stopping locally without touching corpus packs or the network; only on a local miss does lookup consult installed corpus packs, then on-demand remote fetch for the host OS (unless `--offline`). When `--os` targets a different OS (or `--source corpus` is set), local docs are skipped and lookup runs against corpus packs and remote cache/upstream server (when enabled), with embedded builtins as a final fallback.
 4. **Render:** `Explanation` is formatted by the diagram, plain, or versioned JSON renderer according to `--format`, TTY detection, and terminal width.
 
 ### Where to start reading the code
@@ -241,7 +241,6 @@ More real examples (fixture corpus cross-OS fallback, footnote mode, `plain`, an
 - Command and process substitutions (`$(...)`, `` `...` ``, `<(...)`, `>(...)`) emit a single `SpanKind::Substitution` summary span rather than recursively breaking out the inner command's individual flags.
 - `AppConfig::load` silently discards unreadable/malformed `config.toml` files and unrecognized enum strings.
 - `corpus build` strips `.bz2` suffixes when parsing filenames, but `decompress_if_needed` currently decodes only `.gz`, `.xz`, and `.zst`.
-- Under `--source corpus` on the host OS, `resolve_command` blocks remote lookup, whereas `resolve_exact_subcommand` still consults `resolve_remote` for hyphenated subcommands (e.g., `git-commit`).
 
 ### Future Work
 - **Interactive TUI mode:** Step through tokens with arrow keys, expand full manpage excerpts, and live-edit commands.

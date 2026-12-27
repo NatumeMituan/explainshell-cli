@@ -46,28 +46,44 @@ machine you are actually running on, falls back to optional offline SQLite
 corpus packs or on-demand upstream fetches for cross-OS commands, and tags
 every explained token with explicit source provenance.
 .PP
-Documentation lookup follows an OS-aware cascade when targeting the host OS:
-embedded shell builtins (POSIX, Bash, Zsh, or Fish, auto-detected from the
+Documentation lookup runs strictly tier by tier and stops at the first tier
+that matches.
+When targeting the host OS (and not using
+.BR "\-\-source corpus" ),
+the tiers are:
+(1) embedded shell builtins (POSIX, Bash, Zsh, or Fish, auto-detected from the
 parent shell process and
 .BR $SHELL ,
 or overridden via
 .BR \-\-shell ),
-local
+(2) local
 .BR man (1)
 pages (including Fish\(aqs bundled manpage directories when using the
 .B fish
 dialect; rendered with
 .BR mandoc (1)
-when available, with a built-in pure-Rust roff fallback), sandboxed
+when available, with a built-in pure-Rust roff fallback) and sandboxed
 .B \-\-help
 probing (disabled for untrusted paths, denylisted commands, and when
 .B \-\-help-fallback never
-is set), installed SQLite corpus packs, and finally remote cache or upstream
-manpage fetches.
+is set),
+(3) installed SQLite corpus packs, and
+(4) remote cache or upstream manpage fetches (unless
+.B \-\-offline
+is set).
+Within each tier, hyphenated subcommands (such as
+.IR git\-commit )
+are checked before the base command; once a command resolves locally,
+.B explain
+stops without consulting corpus packs or the network (even for positional
+arguments), and corpus hits likewise avoid network fetches.
 When
 .B \-\-os
-specifies a different operating system from the host, local documentation is
-skipped entirely so flags match the requested OS.
+specifies a different operating system from the host (or
+.B \-\-source corpus
+is used), local documentation is skipped entirely so flags match the requested
+source, and embedded shell builtins act as a final fallback (tier 5) if corpus
+and remote lookup miss.
 .PP
 .B Input modes:
 Pass a single quoted shell command string (recommended for pipes, redirections,
@@ -702,6 +718,13 @@ Automatically swept when
 .I remote/parsed/.extractor_fingerprint
 changes and reparsed locally from
 .IR remote/raw/ .
+.TP
+.I remote/misses/<os>/<name>.json
+Cached negative entries for confirmed upstream manpage misses (HTTP 404/410 or
+CGI no-results responses) with a 24-hour TTL.
+Cleared automatically when a page is subsequently fetched or when
+.B explain cache clear
+is run.
 .TP
 .I corpora/<pack>.db
 Installed read-only SQLite corpus packs (under data base directory).
