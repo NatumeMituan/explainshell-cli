@@ -6,44 +6,46 @@
 
 A fast, offline-first CLI for explaining shell commands with OS-accurate local docs and explicit source provenance, written in Rust.
 
-`explain` parses full POSIX/Bash syntax with [`brush-parser`](https://crates.io/crates/brush-parser), resolves documentation **locally first** so BSD vs. GNU flag semantics match the machine you are actually using, falls back to optional offline SQLite corpus packs or on-demand upstream fetches for cross-OS commands, and tags **every explained token with explicit source provenance**.
+**Understand shell commands before you run them.**
 
-## Showcase
+Already typing a command? With [shell integration](#shell-integration) enabled, press <kbd>Alt</kbd> + <kbd>E</kbd> to see an explanation below your prompt without running the command. You can keep editing right where you left off.
 
-Captured on macOS (`explain --offline --help-fallback never --format diagram --width 100 "tar -xzf app.tgz -C /opt"`):
+You can also pass a command directly to `explain`.
 
-```text
-tar -xzf app.tgz -C /opt
-└┬┘  ││└───┬───┘ └──┬──┘
- │   ││    │        └─ In c and r mode, this changes the directory before adding the following files
- │   ││    │           (/opt)  [local man: tar(1) · macOS]
- │   ││    └─ Read the archive from or write the archive to the specified file (app.tgz)
- │   ││       [local man: tar(1) · macOS]
- │   │└─ (c mode only) Compress the resulting archive with gzip(1)  [local man: tar(1) · macOS]
- │   └─ Extract to disk from the archive  [local man: tar(1) · macOS]
- └─ manipulate tape archives  [local man: tar(1) · macOS]
+```sh
+explain "grep -ri 'TODO' src/"
 ```
 
-See [Usage](docs/user/usage.md) for footnote mode, `plain` output, and hints, or [Rendering](docs/developer/rendering.md) for cross-OS corpus and CJK examples.
+```text
+grep -ri 'TODO' src/
+└┬─┘  ││ └─┬──┘ └┬─┘
+ │    ││   │     └─ operand (src/) for grep                    [local man: grep(1) · macOS]
+ │    ││   └─ operand (TODO) for grep                          [local man: grep(1) · macOS]
+ │    │└─ Perform case insensitive matching                    [local man: grep(1) · macOS]
+ │    └─ Recursively search subdirectories listed              [local man: grep(1) · macOS]
+ └─ file pattern searcher                                      [local man: grep(1) · macOS]
+```
+
+The diagram breaks `-ri` into two flags. `-r` searches subdirectories and `-i` ignores case. The badges on the right show that both descriptions came from the `grep` man page on macOS.
+
+[Install](#install) · [Quick start](#quick-start) · [Shell integration](#shell-integration) · [Documentation](#documentation)
 
 ## Key features
 
-- **Local-first OS accuracy:** Uses embedded shell builtins (POSIX, Bash, Zsh, and Fish — auto-detected or selected with `--shell`), your machine's `man` pages (`mandoc` + pure-Rust roff fallback, including Fish's bundled man pages when using Fish), and hardened `--help` probing for modern subcommand CLIs (`git commit`, `docker compose up`, `cargo`, `kubectl`). Resolution is strictly tier-by-tier, so locally resolvable commands stop locally with zero network calls (see [How lookup works](docs/user/doc-sources-and-corpus-packs.md#how-lookup-works)).
-- **Transparent cross-OS lookup:** Pass `--os ubuntu`, `--os arch`, `--os freebsd`, or `--os macos` to skip local docs and query that OS's documentation directly—or build an offline SQLite pack with `explain corpus fetch ubuntu` (fetches the built-in 139-command core preset; add `--all` on Ubuntu for the full section index).
-- **Explicit source provenance:** Every span shows where its text came from (local `man`, local `--help`, shell builtin/grammar, corpus pack, remote fetch, or `[unmatched]`—tokens are never silently dropped).
-- **Zero background daemons:** Caches live in flat JSON files; optional corpus packs are read-only SQLite `.db` files opened in-process only on fallback or OS-mismatch hint checks.
-- **Independent corpus pipeline:** Build packs from any local manpage tree/tarball (`explain corpus build`), fetch from official OS manpage servers, or install `.db`/`.db.zst` files—no third-party explanation services required.
-- **Safe `--help` fallback:** Never forwards user arguments, enforces a trusted `$PATH` check and 20-command denylist, clears the environment, caps probes at 500 ms and 512 KiB per stream, and can be disabled with `--help-fallback never`.
-- **Three output formats:** Column-aligned Unicode `diagram` (with width-adaptive footnote mode), pipe-friendly `plain`, and versioned `json` (`schema_version: 1`).
-- **Shell integration widget:** `explain init bash|zsh|fish` binds `Alt-E` (configurable with `--key`) to explain your current command buffer inline without executing it.
+- **Local-first lookup.** When `explain` finds documentation on your machine, it makes no network request for that command.
+- **Shell syntax.** `explain` uses [brush-parser](https://crates.io/crates/brush-parser) to parse POSIX and Bash syntax, including pipelines and redirections. It includes documentation for POSIX, Bash, Zsh, and Fish builtins.
+- **OS-specific answers.** GNU and BSD tools can interpret the same flag differently. Use your system's documentation or [look up a command on another OS](#look-up-another-os).
+- **Offline documentation.** [Download man pages](#keep-documentation-offline) for tools you haven't installed. `explain` reads them directly from SQLite files without a background service.
+- **A source for each explanation.** See which man page, builtin, or help text supplied an answer. Anything `explain` can't identify stays visible as `[unmatched]`.
+- **Three output formats.** Read a diagram in your terminal, pipe plain text to another tool, or use [versioned JSON](docs/user/json-output.md) in scripts and editors.
 
 ## Install
 
-`explainshell-cli` supports Linux and macOS. Choose one installation method below.
+`explainshell-cli` supports Linux and macOS. Choose one of the following methods.
 
 ### Homebrew
 
-Homebrew installs the prebuilt binary, man page, and shell completions.
+Homebrew installs the `explain` binary, man page, and shell completions.
 
 ```sh
 brew install NatumeMituan/tap/explainshell-cli
@@ -51,7 +53,7 @@ brew install NatumeMituan/tap/explainshell-cli
 
 ### Shell installer
 
-The installer downloads the prebuilt binary and sets up the man page and shell completions. No build tools are required.
+The installer verifies the release checksum, installs `explain` in `~/.local/bin`, and sets up the man page and shell completions. No build tools are required.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/install.sh | sh
@@ -59,130 +61,132 @@ curl -fsSL https://raw.githubusercontent.com/NatumeMituan/explainshell-cli/main/
 
 ### From source
 
-With Rust 1.88 or newer, use Cargo to install the binary. Run `explain setup` to add the man page and shell completions.
+Use Cargo with Rust 1.88 or newer. After Cargo installs the binary, `explain setup` adds the man page and shell completions.
 
 ```sh
 cargo install --git https://github.com/NatumeMituan/explainshell-cli
 explain setup
 ```
 
-See the [installation guide](docs/user/installation.md) for prebuilt archives, `cargo-binstall`, custom prefixes, upgrades, and removal.
+The [installation guide](docs/user/installation.md) also covers prebuilt archives, `cargo-binstall`, custom install locations, upgrades, and uninstallation.
 
 ## Quick start
 
+**Quote the whole pipeline** so your shell passes it to `explain` without running any part of it. Single quotes also keep your shell from expanding variables and wildcards.
+
 ```sh
-# Quoted command string (recommended for pipes, redirections, and operators)
-explain "FOO=1 sudo -u www-data find /var/log -name '*.log' -exec rm -f {} + 2>/dev/null"
-
-# Argument passthrough
-explain -- grep -rn "TODO" src/
-
-# Read from stdin
-echo "sed -i 's/foo/bar/g' file.txt" | explain -
-
-# Output formats
-explain --format plain "ls -la | wc -l"
-explain --format json "tar -xzf app.tgz -C /opt"
-
-# Query another OS (skips local man pages)
-explain --os ubuntu "systemctl restart nginx && journalctl -u nginx -f"
-
-# Stay completely offline and never probe --help
-explain --offline --source local --help-fallback never "tar -xzf app.tgz"
-
-# Fetch an offline corpus pack from upstream
-explain corpus fetch ubuntu
+explain 'find . -name "*.log" | head -n 5'
 ```
 
-> **Tip:** Always place global options **before** the command string (e.g., `explain --format plain "tar -xzf app.tgz"`). Trailing flags are explained as part of the command.
+For simple commands, `--` lets you pass arguments directly. Your shell still expands unquoted wildcards and variables. To read a command from standard input, use `-`.
+
+```sh
+explain -- grep -ri TODO src/
+printf '%s\n' 'ls -la | wc -l' | explain -
+```
+
+Put options for `explain` **before** the command. For example, you can request plain text or JSON for the same pipeline.
+
+```sh
+explain --format plain 'ls -la | wc -l'
+explain --format json 'ls -la | wc -l'
+```
 
 ## Shell integration
 
-The shell widget lets you press **`Alt-E`** to explain the command you're typing without running it. To enable it, add the line for your shell to its configuration file.
+Add the line for your shell to its configuration file.
+
+**Zsh** (`~/.zshrc`)
 
 ```sh
-eval "$(explain init zsh)"      # ~/.zshrc
-eval "$(explain init bash)"     # ~/.bashrc (Bash 4.0+)
-explain init fish | source      # ~/.config/fish/config.fish
+eval "$(explain init zsh)"
 ```
 
-On macOS, `Option+E` requires Option-as-Meta (or press `Esc` then `e`, or pass `--key 'ctrl-x e'`) — see [Troubleshooting](docs/user/troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget).
+**Bash 4.0 or newer** (`~/.bashrc`)
 
-## Reading the output
+```sh
+eval "$(explain init bash)"
+```
 
-Every explained span carries a bracketed provenance badge:
+**Fish** (`~/.config/fish/config.fish`)
 
-| Badge | Meaning |
-|---|---|
-| `[shell: &&]` / `[shell: grammar]` | Shell operator, keyword, redirection, env assignment, or substitution |
-| `[shell builtin: set (posix)]` | Embedded POSIX, Bash, Zsh, or Fish builtin |
-| `[local man: tar(1) · macOS]` | Man page installed on this machine |
-| `[local --help: docker compose up]` | Extracted from the binary's `--help` output |
-| `[corpus: ubuntu-24.04 · systemctl(1)]` | Loaded from an installed offline SQLite corpus pack |
-| `[remote man: ubuntu · systemctl(1)]` | Fetched from an official upstream server (or its remote cache) |
-| `[unmatched]` | No documentation found |
+```fish
+explain init fish | source
+```
 
-See [Usage](docs/user/usage.md) for diagram reading tips, hints, and exit codes.
+Open a new shell, type `grep -ri 'TODO' src/`, and press <kbd>Alt</kbd> + <kbd>E</kbd> to try the example above.
+
+On macOS, press <kbd>Esc</kbd> then <kbd>e</kbd> if <kbd>Option</kbd> + <kbd>E</kbd> types an accent. You can also [configure Option as Meta](docs/user/troubleshooting.md#why-doesnt-alt-e-trigger-the-shell-widget) or [choose another shortcut](docs/user/usage.md#shell-integration-widget) with `--key`.
+
+## Where explanations come from
+
+`explain` starts with built-in shell documentation and local man pages. If it needs more information, it may run a program or a verified subcommand with `--help`. It never sends your command line to a shell for execution.
+
+If local lookup fails, `explain` checks installed documentation packs and cached pages before requesting a man page from an upstream server.
+
+- `--offline` prevents remote man page requests. Local `--help` lookups can still run.
+- `--help-fallback never` [disables local `--help` lookups](docs/user/doc-sources-and-corpus-packs.md#safety-guarantees-for---help-probing).
+
+Use both flags to rely on documentation already on disk or bundled with `explain`.
+
+```sh
+explain --offline --help-fallback never 'tar -xzf app.tgz -C /opt'
+```
+
+### Look up another OS
+
+Reading instructions for an Ubuntu server on your Mac? Use `--os ubuntu` to see how the commands work on Ubuntu, even if the tools aren't installed locally.
+
+```sh
+explain --os ubuntu 'systemctl restart nginx && journalctl -u nginx -f'
+```
+
+`--os` accepts `ubuntu`, `arch`, `freebsd`, and `macos`.
+
+### Keep documentation offline
+
+Download a pack of common Ubuntu man pages once, then use it without a connection.
+
+```sh
+explain corpus fetch ubuntu
+explain --offline --os ubuntu 'systemctl status nginx'
+```
+
+You can also [build your own pack](docs/user/doc-sources-and-corpus-packs.md#build-a-pack-from-local-man-pages-or-an-archive) from a directory or archive of man pages.
 
 ## Configuration
 
-`explain` works with no config file. For persistent defaults, create `config.toml`:
-
-- **Linux:** `~/.config/explainshell-cli/config.toml` (or `$XDG_CONFIG_HOME/explainshell-cli/config.toml`)
-- **macOS:** `~/Library/Application Support/explainshell-cli/config.toml` (honors `XDG_CONFIG_HOME` if set)
+`explain` works without a configuration file. To keep lookups offline by default, add this setting to `config.toml`.
 
 ```toml
-corpus_order = ["ubuntu"]
-online_fallback = true
-help_fallback = "auto"
-default_format = "auto"
-shell = "auto"
+online_fallback = false
 ```
 
-See [Configuration](docs/user/configuration.md) for all keys, environment variables, cache paths, and caveats.
+| Platform | Default configuration file |
+|---|---|
+| Linux | `~/.config/explainshell-cli/config.toml` |
+| macOS | `~/Library/Application Support/explainshell-cli/config.toml` |
+
+If you set `XDG_CONFIG_HOME`, both platforms use `$XDG_CONFIG_HOME/explainshell-cli/config.toml`. See [Configuration](docs/user/configuration.md) to set your preferred shell, output format, and documentation sources.
 
 ## Documentation
 
-Browse the full index in [docs/README.md](docs/README.md), or jump straight to the guide for you:
+- [Usage](docs/user/usage.md) explains how to read diagrams, source badges, and hints.
+- [CLI reference](docs/user/cli-reference.md) lists every flag, subcommand, and exit code.
+- [How lookup works](docs/user/doc-sources-and-corpus-packs.md#how-lookup-works) covers documentation sources, network access, and offline packs.
+- [JSON output](docs/user/json-output.md) describes the schema and includes `jq` examples.
+- [Troubleshooting](docs/user/troubleshooting.md) covers missing explanations, OS differences, and shell shortcuts.
 
-### User guide
-
-- [Installation](docs/user/installation.md) — prerequisites, Cargo install, shell completions, man page, upgrade, uninstall
-- [Usage](docs/user/usage.md) — input modes, output formats, reading diagrams, badges, hints, exit codes
-- [CLI reference](docs/user/cli-reference.md) — every global flag, subcommand, `--os` alias, and exit code
-- [Configuration](docs/user/configuration.md) — `config.toml`, platform paths, environment variables, cache management
-- [Documentation sources & corpus packs](docs/user/doc-sources-and-corpus-packs.md) — lookup order, offline mode, `--help` safety, corpus commands
-- [JSON output](docs/user/json-output.md) — `schema_version: 1` reference and `jq` recipes
-- [Troubleshooting & FAQ](docs/user/troubleshooting.md) — common questions and fixes
-
-### Developer guide
-
-- [Architecture](docs/developer/architecture.md) — system overview, crate layout, data model, where to start reading
-- [Parsing & matching](docs/developer/parsing-and-matching.md) — `brush-parser`, flag clustering, wrappers, command quirks
-- [Resolution & extraction](docs/developer/resolution-and-extraction.md) — OS-aware cascade, builtins, `mandoc`/roff, `--help` security
-- [Storage & corpus packs](docs/developer/storage-and-corpus.md) — flat JSON caches, `manifest.json`, SQLite corpus DDL
-- [Rendering](docs/developer/rendering.md) — diagram geometry, footnotes, `plain`/`json`, edge cases
-- [Testing](docs/developer/testing.md) — test suites, fixtures, `insta` snapshots, recall benchmark, CI
-- [Releasing](docs/developer/releasing.md) — Draft-first Linux/macOS releases, local Mac fallback, Homebrew tap setup
-- [Extending](docs/developer/extending.md) — recipes for wrappers, quirks, builtins, OS targets, flags, versioning
-- [Contributing](CONTRIBUTING.md) — dev setup, checks, commit style, PR checklist, docs-sync table
+Browse the [full documentation index](docs/README.md) for all user and developer guides.
 
 ## Contributing
 
-Contributions are welcome! Run the CI checks locally before opening a PR:
-
-```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and docs-sync checklist.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, tests, and pull request guidelines. The [architecture overview](docs/developer/architecture.md) follows a command from parsing to rendering, and the [extension guide](docs/developer/extending.md) shows how to add support for wrappers, shell builtins, and OS targets.
 
 ## Acknowledgments
 
-Inspired by [explainshell.com](https://explainshell.com/). `explainshell-cli` is an independent project—it is not affiliated with `explainshell.com` and does not query or scrape it.
+[explainshell.com](https://explainshell.com/) inspired this independent project. `explainshell-cli` has no affiliation with the site and never queries or scrapes it.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)
