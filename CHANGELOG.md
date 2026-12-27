@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/NatumeMituan/explainshell-cli/compare/v0.3.0...v0.3.1) - 2026-12-27
+
+### Other
+
+- clarify pre-commit doc check in AGENTS.md
+- link to shell integration docs in post-install hints
+- remove the Rust mention from the README introduction
+- highlight Alt-E and streamline the README
+- separate installation methods from post-installation setup
+
 ## [0.3.0](https://github.com/NatumeMituan/explainshell-cli/compare/v0.2.0...v0.3.0) - 2026-12-27
 
 ### Added
